@@ -117,7 +117,11 @@ fi
 
 run_tests() {
     local with_coverage=$1
-    local args=(--target-org "$TARGET_ORG" "${TEST_ARGS[@]}" --json --wait 20 --output-dir "$RESULTS_DIR/run_$TIMESTAMP")
+    local wait_minutes=20
+    if [[ "${SFDT_TEST_WAIT_MINUTES:-}" =~ ^[1-9][0-9]*$ ]]; then
+        wait_minutes="$SFDT_TEST_WAIT_MINUTES"
+    fi
+    local args=(--target-org "$TARGET_ORG" "${TEST_ARGS[@]}" --json --wait "$wait_minutes" --output-dir "$RESULTS_DIR/run_$TIMESTAMP")
     [[ "$with_coverage" == "true" ]] && args+=(--code-coverage)
 
     local sf_exit=0

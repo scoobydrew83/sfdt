@@ -5,6 +5,8 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { queryRuns } from '../../src/lib/run-history.js';
+import { readLatestApexRun } from '../../src/lib/pr-summary.js';
+import { gatherLatestTestResults, readLatestTestRuns } from '../../src/lib/ai-context.js';
 import { sfArgvProblem } from '../helpers/sf-flags.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -93,8 +95,57 @@ suite('sfdt smoke runs the test engine', { timeout: 60_000 }, () => {
     expect(runs[0]).not.toContain('--test-level');
     expect(runs[0]).not.toContain('Other_Test');
     expect(sfArgvProblem(runs[0].split(' '))).toBeNull();
-    expect(fs.readdirSync(path.join(dir, 'logs', 'test-results')).filter((f) => f.endsWith('.json'))).toHaveLength(1);
+    expect(fs.readdirSync(path.join(dir, 'logs', 'smoke', 'test-results')).filter((f) => f.endsWith('.json'))).toHaveLength(1);
     expect(r.code).toBe(0);
+  });
+
+  it('U040: a smoke run is not the latest Apex test run: its result goes to logs/smoke/test-results and every reader of logs/test-results still sees the run of sfdt test', async () => {
+    writeConfig({ smokeTests: { testClasses: ['XtwoCalcTest'] } });
+    const config = { _projectRoot: dir, logDir: path.join(dir, 'logs') };
+    const testResults = path.join(dir, 'logs', 'test-results');
+    fs.mkdirSync(testResults, { recursive: true });
+    fs.copyFileSync(path.join(REAL, 'classes-one-failing.json'), path.join(testResults, 'batch_1_20261201_000000.json'));
+    const anHourAgo = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(path.join(testResults, 'batch_1_20261201_000000.json'), anHourAgo, anHourAgo);
+    const before = await readLatestApexRun(config);
+    expect(before).toMatchObject({ failed: 1 });
+
+    const r = smoke();
+
+    expect(r.out).toContain('SMOKE TESTS: ALL PASSED');
+    expect(fs.readdirSync(testResults)).toEqual(['batch_1_20261201_000000.json']);
+    expect(await readLatestApexRun(config)).toEqual(before);
+    expect(await readLatestApexRun(config, { since: Date.now() - 60_000 })).toBeNull();
+    expect((await readLatestTestRuns(config)).map((run) => run.failed)).toEqual([1]);
+    expect(await gatherLatestTestResults(config)).toBe(fs.readFileSync(path.join(REAL, 'classes-one-failing.json'), 'utf8'));
+    const run = sfCalls().find((c) => c.startsWith('apex run test'));
+    expect(run).toContain(`--output-dir ${path.join(dir, 'logs', 'smoke', 'test-results')}${path.sep}run_`);
+    expect(fs.readdirSync(path.join(dir, 'logs', 'smoke', 'test-results')).filter((f) => /^batch_1_.*\.json$/.test(f))).toHaveLength(1);
+    expect(history()[0]).toMatchObject({ status: 'pass' });
+  });
+
+  it('V04: the smoke run waits 30 minutes for the tests, as the smoke script did', () => {
+    writeConfig({ smokeTests: { testClasses: ['XtwoCalcTest'] } });
+
+    smoke();
+
+    expect(sfCalls().find((c) => c.startsWith('apex run test'))).toContain('--wait 30');
+  });
+
+  it('U040: a log folder for the smoke results that is a link out of the project is refused before sf is called', () => {
+    writeConfig({ smokeTests: { testClasses: ['XtwoCalcTest'] } });
+    const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-smoke-outside-')));
+    fs.mkdirSync(path.join(dir, 'logs', 'smoke'), { recursive: true });
+    fs.symlinkSync(outside, path.join(dir, 'logs', 'smoke', 'test-results'));
+    try {
+      const r = smoke();
+
+      expect(r.code).not.toBe(0);
+      expect(sfCalls().filter((c) => c.startsWith('apex run test'))).toEqual([]);
+      expect(fs.readdirSync(outside)).toEqual([]);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it('V04: each test is a PASS or FAIL line, and a failing test fails the command with exit code 1', () => {

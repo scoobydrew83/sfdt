@@ -214,7 +214,7 @@ Run post-deployment smoke tests against a target org.
 | `--org <alias>` | Target org alias (default: config.defaultOrg) |
 | `--dry-run` | Show what would run, and run nothing |
 
-**Behavior**: runs `smokeTests.testClasses` (an exported `SFDT_SMOKE_TESTS` wins) through the test engine of `sfdt test`, prints one `[PASS]`/`[FAIL]` line per test, then checks `deployment.keyClasses` in the org. With no smoke classes and no terminal the result is `SKIPPED` (exit 0), never passed; the key-class check still runs. Exit 1 when a test or key class failed.
+**Behavior**: runs `smokeTests.testClasses` (an exported `SFDT_SMOKE_TESTS` wins) through the test engine of `sfdt test`, prints one `[PASS]`/`[FAIL]` line per test, then checks `deployment.keyClasses` in the org. Its result file goes to `logs/smoke/test-results/`, not `logs/test-results/`, so it is never taken for the latest `sfdt test` run. With no smoke classes and no terminal the result is `SKIPPED` (exit 0), never passed; the key-class check still runs. Exit 1 when a test or key class failed.
 
 **Script invoked**: `scripts/core/enhanced-test-runner.sh` (`scripts/ops/smoke.sh` is deprecated and no longer used)
 

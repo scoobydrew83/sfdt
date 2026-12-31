@@ -10,6 +10,12 @@ import { listOrgs } from './org-list.js';
 import { recordRun } from './run-history.js';
 
 const TEST_ENGINE = 'core/enhanced-test-runner.sh';
+const SMOKE_LOG_DIR = 'smoke';
+const SMOKE_WAIT_MINUTES = '30';
+
+const logDirOf = (config) => config.logDir ?? path.join(config._projectRoot ?? process.cwd(), 'logs');
+// GUARD(test: test/lib/smoke.test.js::U040: a smoke run is not the latest Apex test run: its result goes to logs/smoke/test-results and every reader of logs/test-results still sees the run of sfdt test): the newest file under logs/test-results is the test run that sfdt pr comment, the quality gate and the dashboard report
+const withSmokeLogDir = (config) => ({ ...config, logDir: path.join(logDirOf(config), SMOKE_LOG_DIR) });
 
 const namesOf = (value) =>
   (Array.isArray(value) ? value : String(value ?? '').split(','))
@@ -37,10 +43,10 @@ function lastJsonLine(text) {
 
 async function runTestEngine(config, env) {
   try {
-    const res = await runScript(TEST_ENGINE, config, {
+    const res = await runScript(TEST_ENGINE, withSmokeLogDir(config), {
       cwd: config._projectRoot,
       captureStdout: true,
-      env: { ...env, SFDT_NON_INTERACTIVE: 'true', SFDT_TEST_COVERAGE: 'false' },
+      env: { ...env, SFDT_NON_INTERACTIVE: 'true', SFDT_TEST_COVERAGE: 'false', SFDT_TEST_WAIT_MINUTES: SMOKE_WAIT_MINUTES },
     });
     return lastJsonLine(res.stdout);
   } catch (err) {
@@ -138,7 +144,7 @@ export async function runSmoke(config, options = {}) {
   print.info(`Target org: ${org}`);
 
   if (options.dryRun) {
-    if (classes.length) await runScript(TEST_ENGINE, config, { cwd: config._projectRoot, env, dryRun: true });
+    if (classes.length) await runScript(TEST_ENGINE, withSmokeLogDir(config), { cwd: config._projectRoot, env: { ...env, SFDT_TEST_WAIT_MINUTES: SMOKE_WAIT_MINUTES }, dryRun: true });
     else print.info('[dry-run] No smoke test classes configured: the smoke tests would be reported as SKIPPED.');
     const keyClasses = namesOf(config.deployment?.keyClasses);
     if (keyClasses.length) print.info(`[dry-run] Key classes that would be looked up in ${org}: ${keyClasses.join(', ')}`);
@@ -171,7 +177,7 @@ export async function runSmoke(config, options = {}) {
   else if (status === 'skipped') console.log(chalk.yellow('! SMOKE TESTS: SKIPPED (no smoke test ran)'));
   else console.log(chalk.green('✓ SMOKE TESTS: ALL PASSED'));
 
-  await recordRun(config.logDir ?? path.join(config._projectRoot ?? process.cwd(), 'logs'), {
+  await recordRun(logDirOf(config), {
     type: 'smoke',
     org,
     exitCode: status === 'failed' ? 1 : 0,

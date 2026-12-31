@@ -98,8 +98,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the `degraded` list of classes that could not be analysed is gone: one run scans all the classes or none.
 - **`sfdt smoke` runs the test engine of `sfdt test`** (U040) with `smokeTests.testClasses` and then checks
   `deployment.keyClasses`, in place of its own `sf apex run test` call in `scripts/ops/smoke.sh`. The `[PASS]`
-  and `[FAIL]` lines, `--org`, `--dry-run`, `SFDT_SMOKE_TESTS` and the exit codes are as before. A smoke run
-  now also writes a result file to `logs/test-results/` and a row to the run history.
+  and `[FAIL]` lines, `--org`, `--dry-run`, `SFDT_SMOKE_TESTS`, the wait of 30 minutes for the tests and the
+  exit codes are as before. A smoke run now also writes a result file to `logs/smoke/test-results/` and a row
+  to the run history. It writes nothing to `logs/test-results/`, so it does not become the latest Apex test
+  run of `sfdt pr comment`, the quality gate, the dashboard or the VS Code extension.
 - **A smoke run that tested nothing says SKIPPED** (U039): with no smoke classes and no terminal, `sfdt smoke`
   printed "ALL PASSED". It now prints `SMOKE TESTS: SKIPPED` and records the run as skipped. The exit code is
   still 0, and the key-class check still runs and can fail.

@@ -236,6 +236,19 @@ suite('enhanced-test-runner.sh runs one sf call', { timeout: 30_000 }, () => {
     expect(r.stdout).not.toMatch(/tests passed/);
   });
 
+  it('V04: the run waits 20 minutes for the tests, or the whole number of minutes in SFDT_TEST_WAIT_MINUTES', () => {
+    const waitOf = (extraEnv) => {
+      fs.rmSync(path.join(dir, 'sf.log'), { force: true });
+      run({ testClasses: ['XtwoCalcTest'] }, extraEnv);
+      return valuesOf(sfCalls()[0], '--wait');
+    };
+    expect(waitOf({})).toEqual(['20']);
+    expect(waitOf({ SFDT_TEST_WAIT_MINUTES: '30' })).toEqual(['30']);
+    expect(waitOf({ SFDT_TEST_WAIT_MINUTES: '--json' })).toEqual(['20']);
+    expect(waitOf({ SFDT_TEST_WAIT_MINUTES: '0' })).toEqual(['20']);
+    expect(waitOf({ SFDT_TEST_WAIT_MINUTES: '1.5' })).toEqual(['20']);
+  });
+
   it('U077: a whole-org run in which nothing passed or failed fails too', () => {
     const r = run({ testLevel: 'RunLocalTests' }, { SF_REPLY: path.join(REAL, 'method-not-found-skipped.json') });
 
