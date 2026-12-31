@@ -319,8 +319,8 @@
         "U138: npx vitest run -t \"U138:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U138:\") runs at least one test and passes",
         "U148: npx vitest run -t \"U148:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U148:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "Verified at 0ccb861 by an independent verifier (round 4, pass on all seven ids). Tests by title in @sfdt/extension: U136 213, U147 118, U047 5, U044 15, U045 2, U138 9, U148 2, all pass; npm run test:extension 2911 passed; npm test 12621 passed. Live, built extension in Chromium against a Developer scratch org, API 68.0: sign-in, fallback after a refused session (API Access Control answer simulated), one record per create, renewal without a window, sign-out and removal during a renewal, production guard (IsSandbox false simulated), API names on a Winter '27 record page. Not tried live: an org with API Access Control on (Salesforce Support turns it on). Details: issue #68."
     },
     {
       "id": "F-X5",
