@@ -227,6 +227,10 @@ function isRefusedSession(errors: SfApiFetchFailure['errors']): boolean {
   );
 }
 
+function isRefusedToken(errors: SfApiFetchFailure['errors']): boolean {
+  return errors.length > 0 && errors.every((e) => e.status === 401 || namesRefusedSession(e));
+}
+
 function sameOrg(a: string, b: string): boolean {
   return a.slice(0, 15) === b.slice(0, 15);
 }
@@ -242,11 +246,11 @@ async function tokenFetch(
     return runOnce([baseUrl], new Map([[baseUrl, current.accessToken]]), req, deps.fetchImpl);
   };
   const first = await send(token);
-  if (first.ok || !isRefusedSession(first.errors)) return { response: first, token };
+  if (first.ok || !isRefusedToken(first.errors)) return { response: first, token };
   const renewed = await signIn.renew(token);
   if (!renewed) return { response: { ...first, signIn: 'ended' }, token: null };
   const second = await send(renewed);
-  if (second.ok || !isRefusedSession(second.errors)) return { response: second, token: renewed };
+  if (second.ok || !isRefusedToken(second.errors)) return { response: second, token: renewed };
   return { response: { ...second, signIn: 'ended' }, token: null };
 }
 

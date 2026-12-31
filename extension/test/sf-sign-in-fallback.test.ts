@@ -312,6 +312,16 @@ describe('an expired token', () => {
     expect(JSON.stringify(resp)).not.toContain('TOKEN-');
   });
 
+  it('U147: a 401 to the token that names no code is renewed once as well', async () => {
+    const w = world();
+    w.cookies = {};
+    w.answer = (call) =>
+      call.bearer === TOKEN ? { status: 401, body: '' } : { status: 200, body: '{"ok":true}' };
+    expect(await w.run({ method: 'POST', body: '{"Name":"x"}' })).toMatchObject({ ok: true });
+    expect(w.calls.map((c) => c.bearer)).toEqual([TOKEN, RENEWED]);
+    expect(w.launch).toHaveBeenCalledTimes(1);
+  });
+
   it('U147: calls that arrive together cause one renewal', async () => {
     const w = world();
     w.cookies = {};

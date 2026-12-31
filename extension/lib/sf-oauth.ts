@@ -409,7 +409,7 @@ export function createOauth(deps: OauthDeps): Oauth {
       const clientId = (await readApps())[host]?.clientId;
       if (!clientId) return { ok: false, error: `There is no app for ${host}. Add one first.` };
       let flow = flows.get(host);
-      if (flow && !flow.interactive) {
+      while (flow && !flow.interactive) {
         await settled(flow);
         flow = flows.get(host);
       }

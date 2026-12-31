@@ -72,7 +72,7 @@ Facts this decision rests on. They were tried on a scratch org with API 68.0, ex
 
 **Renewal and sign-out**
 
-- A token that Salesforce answers with `INVALID_SESSION_ID` is renewed once, with a flow that shows no window, and the call is
+- A token that Salesforce answers with a 401, or with the `INVALID_SESSION_ID` fault of SOAP, is renewed once, with a flow that shows no window, and the call is
   sent once more. One renewal runs at a time.
 - If the renewal fails, or comes back for another user or another org, the token is dropped, a token that came back is revoked,
   and the error says to sign in again.
