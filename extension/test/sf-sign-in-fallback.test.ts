@@ -501,6 +501,20 @@ describe('a sign-in that ends while a request is on its way', () => {
     expect(w.calls.map((c) => c.bearer).filter((bearer) => bearer !== SID)).toEqual([]);
   });
 
+  it('U147: a token of another org stored while the expired token is tried is not sent', async () => {
+    const w = world();
+    const other = '00D000000000002!TOKEN-OTHER-ORG';
+    w.answer = (call) => (call.bearer === other ? { status: 200, body: '{}' } : { status: 401, body: EXPIRED_REST });
+    before(w, TOKEN, async () => {
+      w.session.data[`sfdtSignIn_${HOST}`] = { ...storedToken(other), orgId: '00D000000000002AAA' };
+    });
+    const resp = await w.run({ method: 'POST', body: '{"Name":"x"}' });
+    expect(resp).toMatchObject({ ok: false, signIn: 'ended' });
+    expect(w.calls.map((c) => c.bearer).filter((bearer) => bearer === other)).toEqual([]);
+    expect(w.launch).not.toHaveBeenCalled();
+    expect((w.session.data[`sfdtSignIn_${HOST}`] as OauthToken).accessToken).toBe(other);
+  });
+
   it('U147: Sign out while the token is read for sending: nothing is sent with it', async () => {
     const w = world();
     w.cookies = {};

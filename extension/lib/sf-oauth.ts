@@ -110,8 +110,12 @@ function isToken(value: unknown, host: string): value is OauthToken {
   );
 }
 
+function sameOrg(a: OauthToken, b: { orgId: string }): boolean {
+  return shortId(a.orgId) === shortId(b.orgId);
+}
+
 function sameUser(a: OauthToken, b: { orgId: string; userId: string }): boolean {
-  return shortId(a.orgId) === shortId(b.orgId) && shortId(a.userId) === shortId(b.userId);
+  return sameOrg(a, b) && shortId(a.userId) === shortId(b.userId);
 }
 
 class FlowError extends Error {}
@@ -546,7 +550,7 @@ export function createOauth(deps: OauthDeps): Oauth {
       const ended = watchForEnd(host);
       const stored = await readToken(host);
       if (ended()) return null;
-      if (!stored || stored.accessToken !== expired.accessToken) return stored;
+      if (stored?.accessToken !== expired.accessToken) return stored && sameOrg(stored, expired) ? stored : null;
       const clientId = (await readApps())[host]?.clientId;
       if (ended()) return null;
       const running = flows.get(host);
@@ -555,7 +559,7 @@ export function createOauth(deps: OauthDeps): Oauth {
         if (ended()) return null;
         const now = await readToken(host);
         if (ended()) return null;
-        return now && now.accessToken !== expired.accessToken ? now : null;
+        return now && now.accessToken !== expired.accessToken && sameOrg(now, expired) ? now : null;
       }
       if (!clientId) {
         await drop(host);

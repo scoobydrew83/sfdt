@@ -1163,6 +1163,39 @@ describe('renewing an expired token', () => {
     expect(new URLSearchParams(revoke!.body).get('token')).toBe(token);
   });
 
+  const OTHER_ORG_TOKEN = '00D000000000002!TOKEN-TWO-SECRET';
+  const signInToAnotherOrg = (w: World): void => {
+    w.tokenAnswers = [
+      { body: tokenBody(OTHER_ORG_TOKEN, { id: `https://login.salesforce.com/id/00D000000000002AAA/${USER_ID}` }) },
+    ];
+  };
+
+  it('U147: a newer stored token of another org is not handed to the request that holds the expired one', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    signInToAnotherOrg(w);
+    expect(await oauth.signIn(HOST)).toMatchObject({ ok: true });
+    expect(await oauth.renew(old)).toBeNull();
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(OTHER_ORG_TOKEN);
+    expect(w.launch).toHaveBeenCalledTimes(2);
+  });
+
+  it('U147: a renewal that waited for a sign-in gets nothing when that sign-in was to another org', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    signInToAnotherOrg(w);
+    const gate = held(w);
+    const signIn = oauth.signIn(HOST);
+    await gate.reached;
+    const renewal = oauth.renew(old);
+    await tick();
+    gate.release();
+    expect(await signIn).toMatchObject({ ok: true });
+    expect(await renewal).toBeNull();
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(OTHER_ORG_TOKEN);
+    expect(w.launch).toHaveBeenCalledTimes(2);
+  });
+
   it('U147: drops the sign-in when the renewal needs the user', async () => {
     const { w, oauth } = await signedIn();
     w.launch.mockRejectedValueOnce(new Error('User interaction required.'));
