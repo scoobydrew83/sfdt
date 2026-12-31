@@ -400,6 +400,17 @@ describe('a sign-in that ends while a request is on its way', () => {
     expect(withToken(w).map((c) => c.bearer)).toEqual([RENEWED]);
   });
 
+  it('U147: a token of another org stored while the session is tried is not sent', async () => {
+    const w = world();
+    const other = '00D000000000002!TOKEN-OTHER-ORG';
+    before(w, SID, async () => {
+      w.session.data[`sfdtSignIn_${HOST}`] = { ...storedToken(other), orgId: '00D000000000002AAA' };
+    });
+    const resp = await w.run({ method: 'POST', body: '{"Name":"x"}' });
+    expect(resp).toMatchObject({ ok: false, signIn: 'signed-out' });
+    expect(w.calls.map((c) => c.bearer).filter((bearer) => bearer !== SID)).toEqual([]);
+  });
+
   it('U147: Sign out while the token is read for sending: nothing is sent with it', async () => {
     const w = world();
     w.cookies = {};
@@ -554,6 +565,15 @@ describe('event streaming', () => {
     w.cookies = {};
     before(w, TOKEN, () => w.oauth.renew(storedToken()));
     expect(await resolveStreamSession(LIGHTNING, streamDeps(w))).toEqual({ baseUrl: API, sid: RENEWED });
+  });
+
+  it('U147: a token of another org stored while the stream asks: no stream opens with it', async () => {
+    const w = world();
+    w.cookies = {};
+    before(w, TOKEN, async () => {
+      w.session.data[`sfdtSignIn_${HOST}`] = { ...storedToken('00D000000000002!TOKEN-OTHER-ORG'), orgId: '00D000000000002AAA' };
+    });
+    expect(await resolveStreamSession(LIGHTNING, streamDeps(w))).toBeNull();
   });
 
   it('U147: opens nothing when neither the session nor the token is accepted', async () => {

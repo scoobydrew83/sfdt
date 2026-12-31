@@ -2,7 +2,7 @@ import { SalesforceBayeuxClient } from '@sfdt/flow-core';
 import type { BayeuxMessage } from '@sfdt/flow-core';
 import { mySalesforceHostname } from './hostname.js';
 import { SF_API_VERSION, isApiVersion } from './api-version.js';
-import { sfApiFetchTraced, type SessionCache, type SignInAccess } from './sf-api-proxy.js';
+import { sfApiFetchTraced, tokenInPlaceOf, type SessionCache, type SignInAccess } from './sf-api-proxy.js';
 
 export { SalesforceBayeuxClient };
 export type { BayeuxMessage };
@@ -56,7 +56,7 @@ export async function resolveStreamSession(
     );
     if (!response.ok) return null;
     if (token) {
-      const current = await deps.signIn.tokenFor(host);
+      const current = await tokenInPlaceOf(token, deps.signIn);
       return current ? { baseUrl: response.baseUrl, sid: current.accessToken } : null;
     }
     const raw = await deps.cookieGet(response.baseUrl);

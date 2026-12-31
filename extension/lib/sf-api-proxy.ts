@@ -235,6 +235,11 @@ function sameOrg(a: string, b: string): boolean {
   return a.slice(0, 15) === b.slice(0, 15);
 }
 
+export async function tokenInPlaceOf(token: OauthToken, signIn: SignInAccess): Promise<OauthToken | null> {
+  const current = await signIn.tokenFor(token.host);
+  return current && sameOrg(current.orgId, token.orgId) ? current : null;
+}
+
 async function tokenFetch(
   req: SfApiFetchRequest,
   token: OauthToken,
@@ -297,7 +302,7 @@ export async function sfApiFetchTraced(
     refused = response;
   }
   // GUARD(test: extension/test/sf-sign-in-fallback.test.ts::U147: Sign out while the session is tried: the token that was read before it is not sent): an await between this read and the request lets a sign-out end the token that is then sent
-  const current = await signIn.tokenFor(host);
+  const current = await tokenInPlaceOf(token, signIn);
   if (!current) return { response: { ...refused, signIn: 'signed-out' }, token: null };
   return tokenFetch(req, current, deps, signIn);
 }
