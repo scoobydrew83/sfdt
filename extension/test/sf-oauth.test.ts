@@ -1015,6 +1015,31 @@ describe('a token that is replaced or cannot be kept', () => {
     expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_TWO);
   });
 
+  it('U147: a renewal hands out the new token while the revoke of the replaced one has no answer yet', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    const revoke = heldRequest(w, '/services/oauth2/revoke');
+    const renewal = oauth.renew(old);
+    await revoke.reached;
+    const renewed = await Promise.race([renewal, tick().then(() => 'no answer')]);
+    revoke.release();
+    await tick();
+    expect(renewed).toMatchObject({ accessToken: TOKEN_TWO });
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+  });
+
+  it('U136: a new sign-in answers while the revoke of the replaced token has no answer yet', async () => {
+    const { w, oauth } = await signedIn();
+    const revoke = heldRequest(w, '/services/oauth2/revoke');
+    const signIn = oauth.signIn(HOST);
+    await revoke.reached;
+    const reply = await Promise.race([signIn, tick().then(() => 'no answer')]);
+    revoke.release();
+    await tick();
+    expect(reply).toMatchObject({ ok: true });
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+  });
+
   it('U136: a sign-in that gets the token it already holds does not revoke it', async () => {
     const w = world();
     w.tokenAnswers = [{ body: tokenBody(TOKEN_ONE) }, { body: tokenBody(TOKEN_ONE) }];

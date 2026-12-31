@@ -352,7 +352,7 @@ export function createOauth(deps: OauthDeps): Oauth {
         await revoke(app.host, token.accessToken);
         throw err;
       }
-      if (replaced && replaced.accessToken !== token.accessToken) await revoke(app.host, replaced.accessToken);
+      if (replaced && replaced.accessToken !== token.accessToken) void revoke(app.host, replaced.accessToken);
       cancelled = ended();
     }
     if (cancelled) {
