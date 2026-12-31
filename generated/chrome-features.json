@@ -254,7 +254,7 @@
     },
     {
       "id": "flow-deploy",
-      "name": "Deploy or Rollback…",
+      "name": "Deploy or Deactivate…",
       "contexts": [
         "flow_builder"
       ],

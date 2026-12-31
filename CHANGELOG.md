@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and for a project that sets `pullConfig.metadataTypes`.
 - **A backup no longer loses content without a word when two batches write the same file differently**: it is
   `warn`, and a finding names the file.
+- **Chrome extension: "Deploy or Rollback…" in Flow Builder is now "Deploy or Deactivate…"** (U045). The action
+  always deactivated the active version of the flow; only its name changes.
 
 ### Fixed
 

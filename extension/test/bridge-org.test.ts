@@ -5,6 +5,8 @@ import { createBridgeClient, LONG_RUNNING_TIMEOUT_MS } from '../lib/sfdt-bridge.
 import { createFlowDeployFeature, _flowDeployTestApi } from '../features/flow-deploy.js';
 import { SalesforceApiClient, type MessageBus } from '../lib/salesforce-api.js';
 import { emulateBridges, type Emulator } from './bridge-emulator.js';
+import { FEATURE_ICONS } from '../lib/feature-icons.js';
+import featureManifests from '../lib/feature-manifests.json';
 
 const BROWSER_ORG = '00D000000000001AAA';
 
@@ -228,11 +230,44 @@ describe('extension/features/flow-deploy — which org', () => {
     ]);
   });
 
-  it('U151: Rollback sends the browser org id with the request', async () => {
+  it('U045: the action that turns a flow off is called Deactivate, and its request keeps the kind', async () => {
+    const fake = makeBridge({
+      respond: () => ({ ok: true, requestId: 'r', data: { status: 'Succeeded' } }),
+    });
+    const feature = createFlowDeployFeature({ win, api: orgApi(), bridgeFactory: async () => fake.bridge });
+    expect(feature.manifest.name).toBe('Deploy or Deactivate…');
+    expect(FEATURE_ICONS['flow-deploy']?.label).toBe('Deploy or Deactivate…');
+    expect(featureManifests.find((m) => m.id === 'flow-deploy')?.name).toBe('Deploy or Deactivate…');
+
+    await feature.onActivate?.();
+    expect(document.body.textContent).toContain('Deploy / Deactivate this Flow');
+    expect(document.body.textContent).not.toMatch(/roll\s?back/i);
+    click('Deactivate');
+    const said: string[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      said.push(...Array.from(document.querySelectorAll('.sfdt-toast')).map((t) => t.textContent ?? ''));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(said).toContain('Deactivating My_Flow…');
+    expect(said).toContain('Flow "My_Flow" deactivated');
+    expect(said.join(' ')).not.toMatch(/roll/i);
+    expect(fake.calls.map((c) => c.request.kind)).toEqual(['rollback']);
+    expect(fake.calls[0]?.request.toVersion).toBe(0);
+  });
+
+  it('U045: off the canvas, the hint names deploy and deactivate', async () => {
+    const elsewhere = { location: { href: 'https://example.com/not-salesforce' } } as Window;
+    await createFlowDeployFeature({ win: elsewhere }).onActivate?.();
+    expect(document.querySelector('.sfdt-toast')?.textContent).toBe(
+      'Open the Flow Builder canvas to deploy or deactivate.',
+    );
+  });
+
+  it('U151: Deactivate sends the browser org id with the request', async () => {
     const fake = makeBridge();
     const feature = createFlowDeployFeature({ win, api: orgApi(), bridgeFactory: async () => fake.bridge });
     await feature.onActivate?.();
-    click('Rollback');
+    click('Deactivate');
     await settle();
     expect(fake.calls.map((c) => c.request)).toEqual([
       {

@@ -76,7 +76,7 @@ What those features cover, described in categories that outlive any individual f
   retrieve / deploy.
 - **Org diagnostics** — governor-limit pressure, per-type API-version audits, live org-health
   checks, and the org's release information.
-- **Bridge-backed tools** — deploy, rollback, org compare, drift check, metadata scan and AI
+- **Bridge-backed tools** — deploy, deactivate, org compare, drift check, metadata scan and AI
   analysis, which need the local `@sfdt/cli` bridge described below.
 
 Adding the next feature is a one-file change — see the existing modules in
@@ -116,7 +116,7 @@ contains.
 
 ## Bridge — connecting to a local sfdt CLI
 
-The extension can run completely standalone. To unlock deploy/rollback/quality/AI features, install the sister CLI and start the local server:
+The extension can run completely standalone. To unlock deploy/deactivate/quality/AI features, install the sister CLI and start the local server:
 
 ```bash
 npm install -g @sfdt/cli
@@ -129,7 +129,7 @@ In the extension's options page, paste the bridge token from `~/.sfdt/bridge-tok
 
 The bridge speaks a versioned wire protocol (`packages/flow-core/src/bridge-contract.ts`). The extension warns on minor mismatches and refuses to send requests on major mismatches.
 
-**Deploy, Rollback, Activate and Deactivate act on one org only.** The bridge runs against the org the sfdt project points at (`defaultOrg` in `.sfdt/config.json`), which need not be the org open in your browser. The extension sends the id of the org in the current tab with each of these requests, and sfdt refuses the request when its target org is a different org: nothing is deployed or changed, and the message names the target alias and both org ids. To act on the org in the browser, set `defaultOrg` to it and restart `sfdt ui`. This needs `@sfdt/cli` with bridge protocol 1.5 or later; with an older CLI the extension sends none of these four requests and asks you to update. The extension asks the bridge for its protocol version on the same address just before each of these requests. Deactivating a flow from Trigger Conflicts asks for confirmation first.
+**Deploy, Activate and Deactivate act on one org only.** The bridge runs against the org the sfdt project points at (`defaultOrg` in `.sfdt/config.json`), which need not be the org open in your browser. The extension sends the id of the org in the current tab with each of these requests, and sfdt refuses the request when its target org is a different org: nothing is deployed or changed, and the message names the target alias and both org ids. To act on the org in the browser, set `defaultOrg` to it and restart `sfdt ui`. This needs `@sfdt/cli` with bridge protocol 1.5 or later; with an older CLI the extension sends none of these four requests and asks you to update. The extension asks the bridge for its protocol version on the same address just before each of these requests. Deactivating a flow from Trigger Conflicts asks for confirmation first.
 
 ### Removing an old native messaging host
 

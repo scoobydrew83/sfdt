@@ -151,7 +151,7 @@ Privacy policy: https://github.com/scoobydrew83/sfdt/blob/main/extension/PRIVACY
 Third-party open source notices: https://github.com/scoobydrew83/sfdt/blob/main/THIRD_PARTY_NOTICES.md
 
 ## Single purpose
-Enhance Salesforce for admins and developers with opt-in productivity features across Flow Builder, Setup, Object Manager, and record pages — including flow analysis, schema and data tooling, SOQL/REST/SOAP exploration, deploy/rollback via a local CLI bridge, and optional AI assistance.
+Enhance Salesforce for admins and developers with opt-in productivity features across Flow Builder, Setup, Object Manager, and record pages — including flow analysis, schema and data tooling, SOQL/REST/SOAP exploration, deploy/deactivate via a local CLI bridge, and optional AI assistance.
 
 ## Permission justifications
 
@@ -177,7 +177,7 @@ The extension only operates on Salesforce origins. Required to inject UI and cal
 Extends the same Salesforce-only support to orgs served on non-standard domains: US Government Cloud (GovCloud, `.mil`), Salesforce China (`.sfcrmapps.cn`), and orgs fronted by a Microsoft Defender for Cloud Apps reverse proxy (`.mcas.ms`). Used only to resolve and call the user's own org session on those domains; no data leaves the device.
 
 ### host_permissions: http://localhost/*, http://127.0.0.1/*
-Optional connection to the user's local sfdt CLI HTTP bridge (default port 7654) for Flow Deploy, Rollback, and AI Assistant features. Disabled until the user starts the bridge themselves.
+Optional connection to the user's local sfdt CLI HTTP bridge (default port 7654) for Flow Deploy, Deactivate, and AI Assistant features. Disabled until the user starts the bridge themselves.
 
 ## Privacy practices — data usage & certifications
 

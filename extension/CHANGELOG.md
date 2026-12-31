@@ -4,6 +4,12 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Changed
+
+- **"Deploy or Rollback…" in Flow Builder is now "Deploy or Deactivate…"** (U045). The second action always
+  deactivated the active version of the flow and never went back to an earlier one, so the button, the dialog and
+  the messages now say Deactivate. What it does is unchanged.
+
 ### Removed
 
 - **The Firefox build** (U148). The manifest had a second form for Firefox that was never published or tested, and

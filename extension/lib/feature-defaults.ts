@@ -53,7 +53,7 @@ export function _clearFeatureDefaultForTests(featureId: string): void {
  * list. A test is the wrong home for a fact the product has to act on: the UI
  * could not reach it, so the page either duplicated the list or said nothing.
  *
- * - flow-deploy: deploy/rollback runs entirely through the bridge.
+ * - flow-deploy: deploy/deactivate runs entirely through the bridge.
  * - org-health: the CLI-only DEPTH. The five in-browser checks always run
  *   without it (features/org-health-checks.ts); the bridge adds `sfdt audit`'s
  *   twelve on top. Listed because the deeper half is what the entry promises.
