@@ -16,7 +16,7 @@
     },
     {
       "name": "sfdt_drift",
-      "description": "Run metadata drift detection between a target Salesforce org and local source directories.",
+      "description": "Run metadata drift detection between a target Salesforce org and local source directories. driftStatus is \"clean\" only when everything was compared and nothing differs, \"drift\" when a component differs, and \"incomplete\" when nothing differs but components were not compared (drift \"Not compared\", with a reason; notCompared counts them). An org without source tracking is compared by retrieving what the local source holds (comparedBy \"content\").",
       "confirmExecution": false,
       "internal": false,
       "toolset": "metadata",
@@ -25,12 +25,13 @@
       "orgArg": null,
       "inputProperties": [
         "projectRoot",
-        "org"
+        "org",
+        "direction"
       ]
     },
     {
       "name": "sfdt_compare",
-      "description": "Compare metadata between two orgs, or between local source and an org. Returns compare results.",
+      "description": "Compare metadata between two orgs, or between local source and an org, by name: \"both\" does not say that the content is the same (contentCompared is false). Returns compare results.",
       "confirmExecution": false,
       "internal": false,
       "toolset": "metadata",
@@ -264,6 +265,7 @@
         "target",
         "metadata",
         "execute",
+        "includeDeletions",
         "confirmExecution",
         "confirmOrg"
       ]
@@ -329,7 +331,7 @@
     },
     {
       "name": "sfdt_scan",
-      "description": "Fetch the complete metadata inventory of a Salesforce org (all component types and members). Read-only.",
+      "description": "Fetch the metadata inventory of a Salesforce org: every type with its child types, and reports, dashboards, documents and email templates folder by folder. notCovered names what could not be listed. Read-only.",
       "confirmExecution": false,
       "internal": false,
       "toolset": "metadata",

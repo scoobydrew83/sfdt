@@ -65,7 +65,7 @@ describe('drift command', () => {
     expect(runScript).toHaveBeenCalledWith(
       'ops/drift.sh',
       expect.any(Object),
-      expect.objectContaining({ env: { SFDT_TARGET_ORG: 'dev' } }),
+      expect.objectContaining({ env: { SFDT_TARGET_ORG: 'dev', SFDT_DRIFT_DIRECTION: 'pull' } }),
     );
   });
 
@@ -77,7 +77,7 @@ describe('drift command', () => {
     expect(runScript).toHaveBeenCalledWith(
       'ops/drift.sh',
       expect.any(Object),
-      expect.objectContaining({ env: { SFDT_TARGET_ORG: 'prod' } }),
+      expect.objectContaining({ env: { SFDT_TARGET_ORG: 'prod', SFDT_DRIFT_DIRECTION: 'pull' } }),
     );
   });
 
@@ -160,6 +160,84 @@ describe('drift command', () => {
       expect(JSON.parse(written)).toMatchObject({ status: 1, message: 'drift failed' });
       writeSpy.mockRestore();
     });
+  });
+});
+
+describe('drift direction and --fail-on-drift', () => {
+  const snapshot = (status, components = []) => ({ timestamp: '2026-12-30T00:00:00Z', data: { status, direction: 'pull', comparedBy: 'content', components } });
+  const NOT_COMPARED = { name: 'Sales/', type: 'Report', drift: 'Not compared', reason: 'a folder' };
+  const MODIFIED = { name: 'Changed', type: 'ApexClass', drift: 'Modified' };
+  const jsonOf = async (args) => {
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'drift', '--json', ...args]);
+    const written = JSON.parse(out.mock.calls.map((c) => c[0]).join(''));
+    out.mockRestore();
+    return written;
+  };
+
+  beforeEach(() => runScript.mockResolvedValue({ exitCode: 0 }));
+
+  it('U023: --direction deploy reaches the script, and another direction is refused before anything runs', async () => {
+    fs.readJson.mockResolvedValue(snapshot('clean'));
+    await createProgram().parseAsync(['node', 'sfdt', 'drift', '--direction', 'deploy']);
+    expect(runScript).toHaveBeenCalledWith('ops/drift.sh', expect.any(Object), expect.objectContaining({ env: { SFDT_TARGET_ORG: 'dev', SFDT_DRIFT_DIRECTION: 'deploy' } }));
+
+    runScript.mockClear();
+    await createProgram().parseAsync(['node', 'sfdt', 'drift', '--direction', 'sideways']);
+    expect(runScript).not.toHaveBeenCalled();
+    expect(print.error).toHaveBeenCalledWith(expect.stringContaining('use pull or deploy'));
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('U023: without --fail-on-drift drift does not change the exit code', async () => {
+    fs.readJson.mockResolvedValue(snapshot('drift', [MODIFIED]));
+    await createProgram().parseAsync(['node', 'sfdt', 'drift']);
+    expect(process.exitCode).toBeUndefined();
+
+    expect((await jsonOf([])).status).toBe(0);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('U023: --fail-on-drift exits 1 on drift and says how many components differ', async () => {
+    fs.readJson.mockResolvedValue(snapshot('drift', [MODIFIED, NOT_COMPARED]));
+    await createProgram().parseAsync(['node', 'sfdt', 'drift', '--fail-on-drift']);
+    expect(process.exitCode).toBe(1);
+    expect(print.error).toHaveBeenCalledWith(expect.stringMatching(/1 component\(s\) differ/));
+
+    process.exitCode = undefined;
+    const written = await jsonOf(['--fail-on-drift']);
+    expect(written).toMatchObject({ status: 1, result: { driftStatus: 'drift', notCompared: 1 } });
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('U023: --fail-on-drift exits 0 on a clean result', async () => {
+    fs.readJson.mockResolvedValue(snapshot('clean'));
+    await createProgram().parseAsync(['node', 'sfdt', 'drift', '--fail-on-drift']);
+    expect(process.exitCode).toBeUndefined();
+    expect(print.warning).not.toHaveBeenCalled();
+  });
+
+  it('U024: --fail-on-drift does not fail on an incomplete result, and says that it is not a clean one', async () => {
+    fs.readJson.mockResolvedValue(snapshot('incomplete', [NOT_COMPARED]));
+    await createProgram().parseAsync(['node', 'sfdt', 'drift', '--fail-on-drift']);
+    expect(process.exitCode).toBeUndefined();
+    expect(print.warning).toHaveBeenCalledWith(expect.stringMatching(/1 component\(s\) were not compared/));
+    expect(print.success).not.toHaveBeenCalledWith(expect.stringMatching(/no drift/i));
+
+    const written = await jsonOf(['--fail-on-drift']);
+    expect(written).toMatchObject({ status: 0, result: { driftStatus: 'incomplete', notCompared: 1, direction: 'pull', comparedBy: 'content', components: [NOT_COMPARED] } });
+  });
+
+  it('U024: a run that left no snapshot is an error, never in sync', async () => {
+    fs.pathExists.mockResolvedValue(false);
+    const written = await jsonOf([]);
+    expect(written.status).toBe(1);
+    expect(written.message).toMatch(/drift is unknown/);
+    expect(JSON.stringify(written)).not.toContain('in_sync');
+
+    process.exitCode = undefined;
+    await createProgram().parseAsync(['node', 'sfdt', 'drift', '--fail-on-drift']);
+    expect(process.exitCode).toBe(1);
   });
 });
 

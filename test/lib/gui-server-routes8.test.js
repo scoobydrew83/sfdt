@@ -10,10 +10,11 @@
  * parallel-retrieve collaborators; the full/preview/group modes shell out via
  * child_process.spawn, which we replace with a fake EventEmitter child that
  * drains its streams then emits 'close'. compare/stream is driven by a mocked
- * readCompare + batchRetrieveTypeMembers.
+ * readCompare + compareContent.
  */
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
+import http from 'node:http';
 import { Readable } from 'stream';
 import { EventEmitter } from 'events';
 
@@ -30,7 +31,7 @@ vi.mock('../../src/lib/update-checker.js', async (importActual) => ({
 
 vi.mock('../../src/lib/org-inventory.js', () => ({
   fetchOrgInventory: vi.fn(),
-  fetchInventory: vi.fn(),
+  scanOrg: vi.fn(),
 }));
 
 vi.mock('../../src/lib/pull-cache.js', () => ({
@@ -42,6 +43,15 @@ vi.mock('../../src/lib/pull-cache.js', () => ({
 vi.mock('../../src/lib/parallel-retrieve.js', () => ({
   parallelRetrieve: vi.fn(),
 }));
+
+vi.mock('../../src/lib/tracked-pull.js', async (importActual) => ({
+  ...(await importActual()),
+  whyCache: vi.fn(),
+  runTrackedPull: vi.fn(),
+  uncommittedFilesOf: vi.fn(),
+}));
+
+vi.mock('../../src/lib/source-tracking.js', async (importActual) => ({ ...(await importActual()), orgTracksSource: vi.fn(async () => false) }));
 
 vi.mock('../../src/lib/source-dirs.js', () => ({
   buildSourceDirArgs: vi.fn(() => []),
@@ -62,9 +72,10 @@ vi.mock('../../src/lib/gui-server/handlers.js', () => ({
   removeComponentFromXml: vi.fn((xml) => xml),
   addComponentToXml: vi.fn((xml) => xml),
   retrieveComponentXml: vi.fn().mockResolvedValue(null),
-  batchRetrieveTypeMembers: vi.fn().mockResolvedValue(new Map()),
   readLocalComponentXml: vi.fn().mockResolvedValue(null),
 }));
+
+vi.mock('../../src/lib/retrieve-diff.js', () => ({ compareContent: vi.fn() }));
 
 vi.mock('fs-extra', () => ({
   default: {
@@ -91,10 +102,12 @@ import request from 'supertest';
 import { spawn } from 'child_process';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { fetchOrgInventory } from '../../src/lib/org-inventory.js';
+import { orgTracksSource } from '../../src/lib/source-tracking.js';
 import { getDelta, updateCache } from '../../src/lib/pull-cache.js';
 import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
+import { whyCache, runTrackedPull, uncommittedFilesOf } from '../../src/lib/tracked-pull.js';
 import { readCompare } from '../../src/lib/gui-server/parsers.js';
-import { batchRetrieveTypeMembers } from '../../src/lib/gui-server/handlers.js';
+import { compareContent } from '../../src/lib/retrieve-diff.js';
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -148,6 +161,152 @@ afterAll(async () => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  whyCache.mockImplementation(async (_config, org) => `${org} has no source tracking`);
+  uncommittedFilesOf.mockResolvedValue([]);
+});
+
+async function withLeavingClient(steps) {
+  const server = app.listen(0);
+  try {
+    const client = http.request({
+      host: '127.0.0.1', port: server.address().port, path: '/api/pull', method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-SFDT-CSRF': csrf, Origin: `http://localhost:${PORT}` },
+    });
+    client.on('error', () => {});
+    const answered = new Promise((resolve) => { client.on('response', resolve); });
+    client.end(JSON.stringify({ mode: 'delta', targetOrg: 'dev' }));
+    expect((await answered).statusCode).toBe(200);
+    await steps(() => client.destroy());
+  } finally {
+    server.close();
+  }
+}
+
+describe('POST /api/pull — delta mode on an org with source tracking', () => {
+  const pull = () => request(app).post('/api/pull').set('X-SFDT-CSRF', csrf).send({ mode: 'delta', targetOrg: 'dev' });
+  const linesOf = (res) => collectSse(res.text).filter((e) => e.type === 'log').map((e) => e.line);
+
+  beforeEach(() => { whyCache.mockResolvedValue(null); });
+
+  it('U019: the dashboard pulls with the tracking of the org, says so and lists no inventory', async () => {
+    const lines = ['Pulling with the source tracking of dev: what changed there since the last retrieve or deploy of this project.', 'Retrieved 1 component(s) from dev: 1 changed or new, 0 deleted.', '  Changed ApexClass Foo (force-app/main/default/classes/Foo.cls)'];
+    runTrackedPull.mockResolvedValue({ tracked: true, ok: true, components: 1, lines });
+
+    const res = await pull();
+
+    expect(runTrackedPull).toHaveBeenCalledWith(MOCK_CONFIG, 'dev', { cwd: '/project', cacheDir: '/project/.sfdt/cache', signal: expect.any(AbortSignal) });
+    expect(fetchOrgInventory).not.toHaveBeenCalled();
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+    expect(linesOf(res)).toEqual(lines);
+    expect(collectSse(res.text).at(-1)).toMatchObject({ type: 'result', exitCode: 0, retrieved: 1 });
+  });
+
+  it('U019: a dashboard pull that stopped on a conflict or on uncommitted work fails, with the reason and how to go on', async () => {
+    const lines = ['Pulling with the source tracking of dev: …', '1 component(s) changed both in dev and in the local source. Nothing was retrieved:', '  ApexClass Both: force-app/main/default/classes/Both.cls', '  sf project retrieve start --ignore-conflicts --target-org dev'];
+    runTrackedPull.mockResolvedValue({ tracked: true, ok: false, components: 0, lines });
+
+    const res = await pull();
+
+    expect(linesOf(res)).toEqual(lines);
+    expect(collectSse(res.text).at(-1)).toMatchObject({ type: 'result', exitCode: 1, retrieved: 0 });
+  });
+
+  it('U019: a client that cancels ends the pull with the tracking of the org', async () => {
+    let signal;
+    const started = new Promise((resolve) => {
+      runTrackedPull.mockImplementation((_config, _org, options) => {
+        signal = options.signal;
+        resolve();
+        return new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(new Error('The pull was cancelled.'))); });
+      });
+    });
+    await withLeavingClient(async (leave) => {
+      await started;
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      expect(signal.aborted).toBe(false);
+      leave();
+      await vi.waitFor(() => expect(signal.aborted).toBe(true));
+    });
+  });
+
+  it('U019: an org that turns out to have no source tracking is pulled with the cache, and the log says why', async () => {
+    runTrackedPull.mockResolvedValue({ tracked: false });
+    fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}]])]]));
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    parallelRetrieve.mockResolvedValue({ retrieved: 1, successfulMembers: ['ApexClass:Foo'], errors: [] });
+
+    const res = await pull();
+
+    expect(linesOf(res)).toContain('Pulling with the sfdt cache, because dev has no source tracking.');
+    expect(parallelRetrieve).toHaveBeenCalledOnce();
+  });
+});
+
+describe('POST /api/pull — delta mode with the cache', () => {
+  it.each([[true, false], [null, false], [false, true]])('U019: a cancel ends running retrieves only for an org without source tracking (tracking: %s)', async (tracks, ends) => {
+    whyCache.mockResolvedValue('pullConfig.metadataTypes names the metadata types to pull');
+    orgTracksSource.mockResolvedValueOnce(tracks);
+    fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}]])]]));
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    parallelRetrieve.mockResolvedValue({ retrieved: 1, successfulMembers: ['ApexClass:Foo'], errors: [] });
+
+    await request(app).post('/api/pull').set('X-SFDT-CSRF', csrf).send({ mode: 'delta', targetOrg: 'dev' });
+
+    const options = parallelRetrieve.mock.calls[0][2];
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+    expect(options.endRunning).toBe(ends);
+  });
+
+  it.each([true, null])('U019: a client that cancels while sfdt asks whether the org tracks its source starts no retrieve (tracking: %s)', async (tracks) => {
+    whyCache.mockResolvedValue('pullConfig.metadataTypes names the metadata types to pull');
+    fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}]])]]));
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    let answer;
+    const asked = new Promise((resolve) => {
+      orgTracksSource.mockImplementationOnce(() => { resolve(); return new Promise((done) => { answer = done; }); });
+    });
+    await withLeavingClient(async (leave) => {
+      await asked;
+      leave();
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+      answer(tracks);
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+    });
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
+  it('U019: a client that cancels while the org is listed starts no retrieve', async () => {
+    let list;
+    const asked = new Promise((resolve) => {
+      fetchOrgInventory.mockImplementation(() => { resolve(); return new Promise((done) => { list = done; }); });
+    });
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    await withLeavingClient(async (leave) => {
+      await asked;
+      leave();
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+      list(new Map([['ApexClass', new Map([['Foo', {}]])]]));
+      await vi.waitFor(() => expect(uncommittedFilesOf).toHaveBeenCalled());
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    });
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
+  it('U019: the dashboard stops before the retrieve when a file it would overwrite holds uncommitted changes', async () => {
+    fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}]])]]));
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    uncommittedFilesOf.mockResolvedValue(['force-app/main/default/classes/Foo.cls']);
+
+    const res = await request(app).post('/api/pull').set('X-SFDT-CSRF', csrf).send({ mode: 'delta', targetOrg: 'dev' });
+
+    const lines = collectSse(res.text).filter((e) => e.type === 'log').map((e) => e.line);
+    expect(lines).toContain('Pulling with the sfdt cache, because dev has no source tracking.');
+    expect(lines).toContain('1 file(s) that the pull would overwrite or delete hold uncommitted changes. Nothing was retrieved:');
+    expect(lines).toContain('  force-app/main/default/classes/Foo.cls');
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+    expect(updateCache).not.toHaveBeenCalled();
+    expect(collectSse(res.text).at(-1)).toMatchObject({ type: 'result', exitCode: 1, retrieved: 0 });
+  });
 });
 
 describe('POST /api/pull — delta mode', () => {
@@ -375,37 +534,49 @@ describe('POST /api/pull — spawning modes', () => {
   });
 });
 
-describe('GET /api/compare/stream — diff loop', () => {
-  it('streams per-member diff + progress events for "both" items', async () => {
+describe('GET /api/compare/stream', () => {
+  const compared = (results) => compareContent.mockResolvedValue({ results: new Map(Object.entries(results)), errors: [] });
+
+  it('U025: the content of the members both sides hold is compared by the one retrieve-and-diff engine', async () => {
     readCompare.mockResolvedValue({
       target: 'prod',
       source: 'dev',
       items: [
         { type: 'ApexClass', member: 'Foo', status: 'both' },
         { type: 'ApexClass', member: 'Bar', status: 'both' },
-        { type: 'Flow', member: 'Baz', status: 'only-source' },
+        { type: 'Profile', member: 'Admin', status: 'both' },
+        { type: 'Flow', member: 'Baz', status: 'source-only' },
       ],
     });
-    batchRetrieveTypeMembers.mockImplementation((org, type, members) => {
-      if (org === 'prod') return Promise.resolve(new Map([['Foo', '<x/>'], ['Bar', '<a/>']]));
-      return Promise.resolve(new Map([['Foo', '<x/>'], ['Bar', '<b/>']]));
+    compared({
+      'ApexClass:Foo': { status: 'same' },
+      'ApexClass:Bar': { status: 'different' },
+      'Profile:Admin': { status: 'not-compared', reason: 'only part of it' },
     });
 
     const res = await request(app).get(`/api/compare/stream?csrf=${csrf}`);
     expect(res.status).toBe(200);
     const events = collectSse(res.text);
     const diffs = events.filter((e) => e.type === 'diff');
-    expect(diffs.length).toBe(2);
-    expect(diffs.find((d) => d.member === 'Foo').status).toBe('identical');
-    expect(diffs.find((d) => d.member === 'Bar').status).toBe('modified');
+    expect(diffs).toEqual([
+      { type: 'diff', itemType: 'ApexClass', member: 'Foo', status: 'identical' },
+      { type: 'diff', itemType: 'ApexClass', member: 'Bar', status: 'modified' },
+      { type: 'diff', itemType: 'Profile', member: 'Admin', status: 'not-compared', reason: 'only part of it' },
+    ]);
     expect(events.at(-1)).toEqual({ type: 'done' });
+    const [, asked] = compareContent.mock.calls[0];
+    expect(asked.left).toBe('dev');
+    expect(asked.right).toBe('prod');
+    expect([...asked.members].map(([type, names]) => [type, [...names]])).toEqual([['ApexClass', ['Foo', 'Bar']], ['Profile', ['Admin']]]);
   });
 
-  it('retrieves into a folder that only this request can have', async () => {
-    readCompare.mockResolvedValue({ target: 'prod', source: 'dev', items: [{ type: 'ApexClass', member: 'Foo', status: 'both' }] });
-    batchRetrieveTypeMembers.mockResolvedValue(new Map());
-    await request(app).get(`/api/compare/stream?csrf=${csrf}`);
-    expect(batchRetrieveTypeMembers.mock.calls[0][3]).toMatch(/sfdt-compare-mock$/);
+  it('U025: a member the engine gives no answer for is not compared, never modified or identical', async () => {
+    readCompare.mockResolvedValue({ target: 'prod', source: 'local', items: [{ type: 'ApexClass', member: 'Foo', status: 'both' }] });
+    compared({});
+    const res = await request(app).get(`/api/compare/stream?csrf=${csrf}`);
+    expect(collectSse(res.text).filter((e) => e.type === 'diff')).toEqual([
+      { type: 'diff', itemType: 'ApexClass', member: 'Foo', status: 'not-compared', reason: 'the comparison gave no answer for it' },
+    ]);
   });
 
   it('returns 404 when no comparison result exists', async () => {
@@ -414,13 +585,13 @@ describe('GET /api/compare/stream — diff loop', () => {
     expect(res.status).toBe(404);
   });
 
-  it('emits an SSE error when batch retrieve throws mid-loop', async () => {
+  it('emits an SSE error when the comparison throws', async () => {
     readCompare.mockResolvedValue({
       target: 'prod',
       source: 'local',
       items: [{ type: 'ApexClass', member: 'Foo', status: 'both' }],
     });
-    batchRetrieveTypeMembers.mockRejectedValue(new Error('retrieve failed'));
+    compareContent.mockRejectedValue(new Error('retrieve failed'));
 
     const res = await request(app).get(`/api/compare/stream?csrf=${csrf}`);
     const events = collectSse(res.text);

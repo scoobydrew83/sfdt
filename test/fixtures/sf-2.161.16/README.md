@@ -59,6 +59,25 @@ first table.
   `toDeploy` is empty. Unlike the hand-written
   `project-retrieve-preview.json`, the real `ignored` entry for a component that
   exists only in the org carries `operation` and no `path`.
+- `project-retrieve-start-tracked-real.json`: `sf project retrieve start --target-org <alias> --json`
+  without a selection, so that the org's source tracking decides what comes. Captured from a
+  Developer Edition scratch org with source tracking at API 68.0 after one class was changed in
+  the org, then scrubbed (project path, ids, names and dates are placeholders).
+- `project-deploy-preview-real.json`: `sf project deploy preview --json`
+  captured from a Developer Edition scratch org with source tracking at API
+  68.0 with the installed CLI, then scrubbed (the project path is a placeholder;
+  no username, org id or URL is in it). The local source had one changed class,
+  one new class and one deleted class: `toDeploy` holds the changed and the new
+  one with nothing that tells them apart, `toDelete` the deleted one.
+- `project-retrieve-preview-not-tracked.json`: NOT captured from an org. No
+  production org may be used by this build, so the envelope is built from the
+  installed CLI's own code: `@salesforce/source-tracking` 8.1.16,
+  `lib/shared/remote/remoteSourceTrackingService.js`, throws
+  `new SfError('This org does not have source tracking.', 'NonSourceTrackedOrgError')`
+  when the org has no `SourceMember` object (production, most Developer Edition
+  orgs, a sandbox without tracking), and `sf project retrieve preview` and
+  `sf project deploy preview` end with it. The other keys follow the error
+  envelope of `project-retrieve-start-source-conflict-error-real.json`.
 - `project-deploy-report-validated.json`: `sf project deploy report --json` for
   a check-only validation that ran tests, captured from a Developer Edition
   scratch org at API 68.0 with the installed CLI, then scrubbed (ids, the
@@ -75,6 +94,21 @@ first table.
   has a part that starts with a dot: same exit code 0, `success: true` and
   `fileProperties`, but `files` is empty and nothing was written. The same
   happens for a directory listed in `.forceignore`.
+- `org-inventory-real/`: what `sf org list metadata-types`, `sf org list metadata
+  --metadata-type <type> [--folder <folder>]` and one `sf data query` on `Folder`
+  printed with `--json` against a Developer Edition scratch org at API 68.0 that
+  held a report folder with a nested folder, an email folder, a custom object
+  and three classes. Each file is cut to the rows the tests read; user ids,
+  names, record ids and dates are placeholders, and the username in the warning
+  of `list-Report-no-folder.json` is `<username>`. `list-ContentWorkspace-fault.json`
+  is the error the CLI prints for a type the org cannot list (exit code 1), with
+  `cause` cut to its first line. Read by `test/lib/org-inventory-coverage.test.js`.
+- `apex-run-test-fetch-failed-real.json`: the error envelope of `sf apex run test
+  --test-level RunLocalTests --code-coverage --target-org <alias> --json` (exit
+  code 10) when the connection to the org is refused, captured with the installed
+  CLI against a Developer Edition scratch org whose proxy was set to a closed
+  port. `cause` is cut to its first line (the rest is a stack trace with paths of
+  the machine). No username, org id or URL is in it.
 - `data-update-record-metadata-string-real.json`: the error envelope of `sf data
   update record --use-tooling-api --sobject FlowDefinition --record-id <id>
   --values 'Metadata={"activeVersionNumber":0}' --json` (exit code 1), captured

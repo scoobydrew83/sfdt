@@ -16,7 +16,7 @@ export const FEATURE_ICONS: Record<string, FeatureIcon> = {
   'scheduled-flow-explorer': { icon: '⏰', label: 'Scheduled Flow Explorer' },
   'trigger-conflicts': { icon: '⚡', label: 'Trigger Conflicts' },
   'subflow-graph': { icon: '🕸', label: 'Subflow Caller Graph' },
-  'flow-deploy': { icon: '🚀', label: 'Deploy or Rollback…' },
+  'flow-deploy': { icon: '🚀', label: 'Deploy or Deactivate…' },
   'soql-runner': { icon: '🗂', label: 'SOQL Query Runner' },
   'org-limits': { icon: '🚦', label: 'Org Limits' },
   'org-health': { icon: '🏥', label: 'Org Health' },

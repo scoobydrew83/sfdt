@@ -317,7 +317,7 @@ describe('extension/features/flow-deploy', () => {
     expect(document.querySelector('.sfdt-toast')?.textContent).toMatch(/could not determine the current flow id/i);
   });
 
-  it('onActivate renders the deploy/rollback modal which Cancel dismisses', async () => {
+  it('onActivate renders the deploy/deactivate modal which Cancel dismisses', async () => {
     const win = {
       location: {
         href: 'https://x.lightning.force.com/builder_platform_interaction/flowBuilder.app?flowId=301AB0000001abcAAA',
@@ -327,7 +327,7 @@ describe('extension/features/flow-deploy', () => {
     await feature.onActivate?.();
 
     const buttons = Array.from(document.querySelectorAll('button')).map((b) => b.textContent);
-    expect(buttons).toEqual(expect.arrayContaining(['Deploy', 'Rollback', 'Cancel']));
+    expect(buttons).toEqual(expect.arrayContaining(['Deploy', 'Deactivate', 'Cancel']));
 
     const cancel = Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Cancel')!;
     cancel.click();

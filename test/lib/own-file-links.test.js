@@ -23,7 +23,14 @@ import { exportDataSet } from '../../src/lib/data-runner.js';
 import { generateDocs } from '../../src/lib/doc-generator.js';
 import { persistApexGuruSnapshot } from '../../src/lib/apexguru-runner.js';
 
-vi.mock('../../src/lib/org-inventory.js', async (original) => ({ ...(await original()), fetchInventory: async () => new Map([['ApexClass', new Set(['A'])]]) }));
+vi.mock('../../src/lib/org-inventory.js', async (original) => ({
+  ...(await original()),
+  scanOrg: async (org) => ({ timestamp: '', org, inventory: { ApexClass: ['A'] }, summary: { totalTypes: 1, totalMembers: 1 }, notCovered: { failed: [], unlistable: [], folders: [] } }),
+}));
+vi.mock('../../src/lib/compare-run.js', async (original) => ({
+  ...(await original()),
+  runCompare: async (_config, { source, target }) => ({ date: '', source, target, contentCompared: false, items: [], notCompared: [] }),
+}));
 
 let top;
 let project;
@@ -285,9 +292,9 @@ describe('functions and routes that write or remove without a link check', () =>
   const START = /^(?=(?:export |async |function | {2}app\.(?:get|post|put|patch|delete)\())/m;
   const WITHOUT_OWN_FILES = [
     'commands/deploy.js', 'commands/docs.js', 'commands/events.js', 'commands/ui.js',
-    'lib/apex-runner.js', 'lib/api-callers.js', 'lib/automation-runner.js', 'lib/bridge/token.js', 'lib/ci-doctor.js', 'lib/file-lock.js',
+    'lib/apex-runner.js', 'lib/api-callers.js', 'lib/automation-runner.js', 'lib/bridge/token.js', 'lib/ci-doctor.js', 'lib/file-lock.js', 'lib/git-objects.js',
     'lib/ledger.js', 'lib/mcp-server.js', 'lib/native-host.js', 'lib/parallel-retrieve.js', 'lib/pull-cache.js',
-    'lib/quality-gate.js', 'lib/review-runner.js',
+    'lib/quality-gate.js', 'lib/retrofit-pull-request.js', 'lib/review-runner.js',
     'lib/smart-deploy.js', 'lib/soql-runner.js', 'lib/throwaway-project.js',
   ];
 

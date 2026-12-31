@@ -108,11 +108,38 @@ describe('buildHealthTree', () => {
     expect(drift.command).toEqual(['drift']);
   });
 
-  it('marks drift clean when status is PASS or there are no components', () => {
+  it('marks drift clean when the status says so', () => {
     expect(buildHealthTree(snap(), null, undefined, { driftStatus: 'pass', components: [{}] })[2].description).toBe('in sync');
-    const empty = buildHealthTree(snap(), null, undefined, { components: [] })[2];
-    expect(empty.description).toBe('in sync');
-    expect(empty.status).toBe('ok');
+    const clean = buildHealthTree(snap(), null, undefined, { data: { status: 'clean', components: [] } })[2];
+    expect(clean.description).toBe('in sync');
+    expect(clean.status).toBe('ok');
+  });
+
+  const driftOf = (data: Record<string, unknown>) => buildHealthTree(snap(), null, undefined, { data })[2];
+
+  it('U024: reads the snapshot the drift check writes, where status and components are under data', () => {
+    const drift = driftOf({ status: 'drift', components: [{ name: 'A', type: 'ApexClass', drift: 'Modified' }, { name: 'B', type: 'ApexClass', drift: 'Added' }] });
+    expect(drift.description).toBe('2 drifted component(s)');
+    expect(drift.status).toBe('warn');
+  });
+
+  it('U024: an incomplete check is not in sync, and what was not compared is not counted as drifted', () => {
+    const incomplete = driftOf({ status: 'incomplete', components: [{ name: 'Sales/', type: 'Report', drift: 'Not compared' }] });
+    expect(incomplete.description).toBe('incomplete: 1 component(s) not compared');
+    expect(incomplete.status).toBe('warn');
+
+    const both = driftOf({ status: 'drift', components: [{ name: 'A', type: 'ApexClass', drift: 'Modified' }, { name: 'Sales/', type: 'Report', drift: 'Not compared' }] });
+    expect(both.description).toBe('1 drifted component(s), 1 not compared');
+  });
+
+  it('U024: a failed check and a snapshot without a status are not in sync', () => {
+    const failed = driftOf({ status: 'error', components: [], error: 'The drift check exited with code 1.' });
+    expect(failed.description).toBe('check failed: drift is unknown');
+    expect(failed.status).toBe('warn');
+
+    const unknown = buildHealthTree(snap(), null, undefined, { components: [] })[2];
+    expect(unknown.description).toBe('drift is unknown');
+    expect(unknown.status).toBe('warn');
   });
 
   it('counts drifted components and flags a warn status', () => {

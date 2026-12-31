@@ -309,6 +309,7 @@ describe('nothing disables the control that opens the confirm dialog', () => {
       'features/debug-log-viewer.ts',
       'features/flow-version-manager.ts',
       'features/inspect-record.ts',
+      'features/metadata-retrieve.ts',
       'features/soql-runner.ts',
       'features/trigger-conflicts.ts',
     ]);

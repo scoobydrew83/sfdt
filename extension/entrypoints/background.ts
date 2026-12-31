@@ -4,6 +4,7 @@ import { salesforceHostFromUrl } from '../lib/sf-tab.js';
 import { panelEnabledForUrl } from '../lib/sf-panel.js';
 import { planCommand } from '../lib/commands.js';
 import { sfApiFetch } from '../lib/sf-api-proxy.js';
+import { createOauth } from '../lib/sf-oauth.js';
 import { createSessionCache } from '../lib/sf-session-cache.js';
 import { handleStreamPort } from '../lib/sf-stream-worker.js';
 import { loadSettings, onSettingsChange } from '../lib/settings.js';
@@ -18,10 +19,45 @@ import {
 
 const sessionCache = createSessionCache(chrome.storage.session);
 
+const RENEWAL_WAIT_MS = 10_000;
+
+const oauth = createOauth({
+  local: chrome.storage.local,
+  session: chrome.storage.session,
+  fetchImpl: (input, init) => fetch(input, init),
+  launchWebAuthFlow: ({ url, interactive }) =>
+    chrome.identity.launchWebAuthFlow(
+      interactive
+        ? { url, interactive }
+        : { url, interactive, abortOnLoadForNonInteractive: false, timeoutMsForNonInteractive: RENEWAL_WAIT_MS },
+    ),
+  redirectUrl: () => chrome.identity.getRedirectURL('oauth2'),
+  randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
+  sha256: (text) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)),
+});
+
 // GUARD(test: extension/test/background.test.ts::refuses a message from another extension): another extension could call the privileged actions
 function isSelfSender(sender: chrome.runtime.MessageSender): boolean {
   return typeof sender?.id === 'string' && sender.id === chrome.runtime.id;
 }
+
+// GUARD(test: extension/test/sign-in-worker.test.ts::U136: a content script may not start a sign-in): a page of Salesforce could start a sign-in or remove an app
+function isOwnTopLevelPage(sender: chrome.runtime.MessageSender): boolean {
+  if (!isSelfSender(sender)) return false;
+  const ownRoot = chrome.runtime.getURL('');
+  const ownOrigin = ownRoot.replace(/\/$/, '');
+  if (typeof sender.url !== 'string' || !sender.url.startsWith(`${ownOrigin}/`)) return false;
+  if (sender.origin !== undefined && sender.origin !== ownOrigin) return false;
+  return (sender.frameId ?? 0) === 0;
+}
+
+const SIGN_IN_ACTIONS = new Set([
+  'signInStatus',
+  'signInSaveApp',
+  'signInRemoveApp',
+  'signInStart',
+  'signInEnd',
+]);
 
 // GUARD(test: extension/test/background.test.ts::reads no cookie for a host that is not Salesforce, even when the session cache): the session cookie of another host could be read
 const SALESFORCE_HOST_SUFFIXES = [
@@ -154,7 +190,7 @@ function broadcastActiveTab(url: string | undefined): void {
     });
 }
 
-// GUARD(test: extension/test/background.test.ts::starts in a browser that has no side panel): Firefox has no side panel and the worker would stop
+// GUARD(test: extension/test/background.test.ts::starts in a browser that has no side panel): a Chrome without the side panel API would stop the worker
 function setupSidePanelFollow(): void {
   if (!chrome.sidePanel?.setOptions || !chrome.tabs) return;
 
@@ -229,6 +265,8 @@ export default defineBackground(() => {
       cookieGet: readSidCookie,
       senderOrigin: resolveSenderOrigin(port.sender),
       isAllowedOrigin: isAllowedCookieUrl,
+      cache: sessionCache,
+      signIn: oauth,
     });
   });
 
@@ -257,8 +295,26 @@ export default defineBackground(() => {
       if (!isSelfSender(sender)) {
         return { ok: false, error: 'Forbidden: sender is not this extension' };
       }
+      if (SIGN_IN_ACTIONS.has(message?.action) && !isOwnTopLevelPage(sender)) {
+        return { ok: false, error: 'Forbidden: only a page of this extension may manage the sign-in' };
+      }
       try {
         switch (message?.action) {
+          case 'signInStatus':
+            return { ok: true, redirectUrl: oauth.redirectUrl(), apps: await oauth.status() };
+
+          case 'signInSaveApp':
+            return oauth.saveApp(message.host, message.clientId);
+
+          case 'signInRemoveApp':
+            return oauth.removeApp(message.host);
+
+          case 'signInStart':
+            return oauth.signIn(message.host);
+
+          case 'signInEnd':
+            return oauth.signOut(message.host);
+
           case 'openSettings':
             await chrome.runtime.openOptionsPage();
             return { ok: true };
@@ -285,6 +341,7 @@ export default defineBackground(() => {
                 cookieGet: readSidCookie,
                 senderOrigin: resolveSenderOrigin(sender),
                 cache: sessionCache,
+                signIn: oauth,
               },
             );
           }

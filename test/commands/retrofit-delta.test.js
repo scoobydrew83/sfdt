@@ -11,7 +11,7 @@ import { Command } from 'commander';
 import fs from 'fs-extra';
 
 vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
-vi.mock('../../src/lib/org-inventory.js', () => ({ fetchOrgInventory: vi.fn() }));
+vi.mock('../../src/lib/org-inventory.js', async (importOriginal) => ({ ...(await importOriginal()), fetchOrgInventory: vi.fn() }));
 vi.mock('../../src/lib/parallel-retrieve.js', async (importOriginal) => ({ ...(await importOriginal()), parallelRetrieve: vi.fn() }));
 vi.mock('../../src/commands/deploy.js', () => ({ runSmartDeploy: vi.fn() }));
 vi.mock('../../src/lib/org-release.js', () => ({

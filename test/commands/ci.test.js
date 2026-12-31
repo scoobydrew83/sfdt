@@ -14,7 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const GOLDEN_DIR = path.resolve(__dirname, '..', 'fixtures', 'ci-golden');
 
 const PROVIDERS = ['github', 'gitlab', 'azure', 'bitbucket'];
-const ALL_TYPES = ['monitor', 'deploy', 'release', 'scratch', 'archive'];
+const ALL_TYPES = ['monitor', 'deploy', 'release', 'scratch', 'archive', 'backup'];
 
 const stripComments = (s) =>
   s
@@ -747,7 +747,7 @@ describe('generateCi — evidence archive', () => {
   });
 
   it('G06: the composite action does not offer it, and says why', async () => {
-    await expect(generateCi({ provider: 'github', type: 'archive', runner: 'action', org: 'prod' })).rejects.toThrow(/archive pipelines have steps of their own/);
+    await expect(generateCi({ provider: 'github', type: 'archive', runner: 'action', org: 'prod' })).rejects.toThrow(/archive and backup pipelines have steps of their own/);
   });
 
   describe('the folder is the one `audit archive` writes to', () => {
@@ -827,6 +827,54 @@ describe('generateCi — evidence archive', () => {
         await fs.remove(dir);
       }
     });
+  });
+});
+
+describe('generateCi — org backup', () => {
+  const text = async (provider, opts = {}) => stripComments((await generateCi({ provider, type: 'backup', org: 'prod', auth: 'jwt', ...opts })).content);
+  const doc = async (provider, opts) => yaml.load(await text(provider, opts));
+
+  it.each(PROVIDERS)('G10: %s records, pushes and reports the backup once, and never by force', async (provider) => {
+    const t = await text(provider);
+    expect(t.match(/monitor backup --org prod --commit --push --notify$/gm)).toHaveLength(1);
+    expect(t).not.toMatch(/--force|git push/);
+  });
+
+  it.each(PROVIDERS)('G10: %s says who can read the backup, in its header and as a warning', async (provider) => {
+    const { content, warnings } = await generateCi({ provider, type: 'backup', org: 'prod', auth: 'jwt' });
+    expect(content).toMatch(/can\n# read this repository can read it/);
+    expect(warnings).toEqual([expect.stringMatching(/everyone who can read the repository can read .*public/i)]);
+  });
+
+  it('G10: github may write contents and nothing else, one run at a time', async () => {
+    const wf = await doc('github');
+    expect(wf.permissions).toEqual({ contents: 'write' });
+    expect(wf.concurrency).toEqual({ group: 'sfdt-backup-prod', 'cancel-in-progress': false });
+    expect(wf.on.schedule).toEqual([{ cron: '0 6 * * *' }]);
+  });
+
+  it('G10: gitlab pushes with the job token, one run at a time, and the header names the setting that allows it', async () => {
+    const job = (await doc('gitlab'))['sfdt-backup'];
+    expect(job.resource_group).toBe('sfdt-backup-prod');
+    const setUrl = job.script.indexOf('git remote set-url origin "$CI_REPOSITORY_URL"');
+    expect(setUrl).toBeGreaterThan(-1);
+    expect(setUrl).toBeLessThan(job.script.findIndex((line) => /monitor backup/.test(line)));
+    expect((await generateCi({ provider: 'gitlab', type: 'backup', org: 'prod' })).content).toMatch(/Allow Git push requests to the/);
+  });
+
+  it('G10: azure keeps the credentials for the push, and the header names the permission it needs', async () => {
+    const pipeline = await doc('azure');
+    expect(pipeline.steps[0]).toEqual({ checkout: 'self', persistCredentials: true });
+    expect(pipeline.trigger).toBe('none');
+    expect((await generateCi({ provider: 'azure', type: 'backup', org: 'prod' })).content).toMatch(/allow Contribute and Create/);
+  });
+
+  it('G10: bitbucket runs one backup at a time', async () => {
+    expect((await doc('bitbucket')).pipelines.custom['sfdt-backup'][0].step['concurrency-group']).toBe('sfdt-backup-prod');
+  });
+
+  it('G10: the composite action does not offer it, and says why', async () => {
+    await expect(generateCi({ provider: 'github', type: 'backup', runner: 'action', org: 'prod' })).rejects.toThrow(/backup pipelines have/);
   });
 });
 

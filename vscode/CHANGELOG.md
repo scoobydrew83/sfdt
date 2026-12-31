@@ -6,6 +6,22 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
+Needs VS Code 1.129 or later. Made for `@sfdt/cli` 0.33.0.
+
+### Added
+
+- **Org Backup pipelines** (G10): four new entries under the CI templates write the scheduled job that records a
+  backup of the org as git history, for GitHub, GitLab, Azure DevOps and Bitbucket. They need `@sfdt/cli` 0.33.0
+  or later.
+
+### Fixed
+
+- **Org Health shows the real drift result** (U024). It showed "in sync" for every drift check, also for one with
+  drift or one that had failed. It now shows the number of drifted components, what was not compared, or that the
+  check failed.
+
 ## [0.9.1] - 2026-12-29
 
 Needs VS Code 1.129 or later. Made for `@sfdt/cli` 0.32.0.

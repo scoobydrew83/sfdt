@@ -1,15 +1,13 @@
 {
   "name": "@sfdt/extension",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Chrome MV3 extension for Salesforce admin and developer tools. WXT + TypeScript.",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wxt",
-    "dev:firefox": "wxt -b firefox",
     "build": "wxt build",
-    "build:firefox": "wxt build -b firefox",
     "zip": "wxt zip",
     "compile": "tsc --noEmit",
     "lint": "eslint entrypoints features lib ui test",
@@ -18,7 +16,7 @@
     "audit:ui": "node scripts/ui-audit.mjs"
   },
   "dependencies": {
-    "@sfdt/flow-core": "^0.17.2",
+    "@sfdt/flow-core": "^0.17.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {

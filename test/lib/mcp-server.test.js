@@ -485,6 +485,25 @@ describe('SfdtMcpServer', () => {
       expect(result.content[0].text).toContain('driftStatus');
     });
 
+    it('U023: sfdt_drift passes the direction on and needs no confirmation for it', async () => {
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ status: 0, result: { driftStatus: 'incomplete', notCompared: 1 } }), stderr: '' });
+
+      const result = await callTool('sfdt_drift', { org: 'prod', direction: 'deploy' });
+      expect(execa).toHaveBeenCalledWith('node', expect.arrayContaining(['drift', '--json', '--org', 'prod', '--direction', 'deploy']), expect.anything());
+      expect(result.content[0].text).toContain('incomplete');
+    });
+
+    it('U043: sfdt_retrofit passes includeDeletions on, behind the confirmation every retrofit needs', async () => {
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ status: 0, result: { ok: true } }), stderr: '' });
+
+      await callTool('sfdt_retrofit', { source: 'prod', target: 'dev', includeDeletions: true, confirmExecution: true });
+      expect(execa).toHaveBeenCalledWith('node', expect.arrayContaining(['retrofit', '--source', 'prod', '--target', 'dev', '--include-deletions']), expect.anything());
+
+      execa.mockClear();
+      await callTool('sfdt_retrofit', { source: 'prod', target: 'dev', includeDeletions: true });
+      expect(execa).not.toHaveBeenCalled();
+    });
+
     it('executes sfdt_coverage (read-only, --json, optional org)', async () => {
       execa.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ orgWide: 82 }), stderr: '' });
 

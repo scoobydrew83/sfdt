@@ -1,0 +1,11 @@
+{{backupDoc}}
+sfdt-backup:
+  image: {{image}}
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+  resource_group: sfdt-backup-{{org}}
+  script:
+    {{cliSetup}}
+    {{authSteps}}
+    - git remote set-url origin "$CI_REPOSITORY_URL"
+    - {{cli}} monitor backup --org {{org}} --commit --push --notify

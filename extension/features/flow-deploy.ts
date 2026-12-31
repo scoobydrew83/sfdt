@@ -67,13 +67,13 @@ export function createFlowDeployFeature(options: FlowDeployFeatureOptions = {}):
   return {
     manifest: {
       id: 'flow-deploy',
-      name: 'Deploy or Rollback…',
+      name: 'Deploy or Deactivate…',
       contexts: [CONTEXTS.FLOW_BUILDER],
     },
 
     async onActivate() {
       if (detectContext({ location: { href: win.location.href } }, doc) !== CONTEXTS.FLOW_BUILDER) {
-        showToast('Open the Flow Builder canvas to deploy or rollback.', { kind: 'warning', doc });
+        showToast('Open the Flow Builder canvas to deploy or deactivate.', { kind: 'warning', doc });
         return;
       }
       const flowId = new URL(win.location.href).searchParams.get('flowId');
@@ -92,8 +92,8 @@ export function createFlowDeployFeature(options: FlowDeployFeatureOptions = {}):
           return;
         }
 
-        if (action === 'rollback') {
-          showToast(`Rolling back ${flowApiName}…`, { doc });
+        if (action === 'deactivate') {
+          showToast(`Deactivating ${flowApiName}…`, { doc });
           const response = await callForBrowserOrg({ kind: 'rollback', flowApiName, flowId, toVersion: 0 }, orgBound);
           if (response.ok) {
             const data = getBridgeData<{ status?: string; summary?: string }>(response);
@@ -122,7 +122,7 @@ export function createFlowDeployFeature(options: FlowDeployFeatureOptions = {}):
 
 function showDeployModal(
   doc: Document,
-  onChoice: (action: 'deploy' | 'rollback') => void | Promise<void>,
+  onChoice: (action: 'deploy' | 'deactivate') => void | Promise<void>,
 ): void {
   const body = doc.createElement('div');
   body.classList.add('sfdt-prose', 'sfdt-flush-x');
@@ -138,10 +138,10 @@ function showDeployModal(
     view.close();
     await onChoice('deploy');
   });
-  const rollbackBtn = button({ label: 'Rollback', iconName: 'history', variant: 'danger', doc });
-  rollbackBtn.addEventListener('click', async () => {
+  const deactivateBtn = button({ label: 'Deactivate', iconName: 'history', variant: 'danger', doc });
+  deactivateBtn.addEventListener('click', async () => {
     view.close();
-    await onChoice('rollback');
+    await onChoice('deactivate');
   });
   const cancelBtn = doc.createElement('button');
   cancelBtn.textContent = 'Cancel';
@@ -149,11 +149,11 @@ function showDeployModal(
   cancelBtn.addEventListener('click', () => view.close());
 
   buttons.appendChild(cancelBtn);
-  buttons.appendChild(rollbackBtn);
+  buttons.appendChild(deactivateBtn);
   buttons.appendChild(deployBtn);
   body.appendChild(buttons);
 
-  const view = presentView({ title: 'Deploy / Rollback this Flow', body, doc, width: '380px' });
+  const view = presentView({ title: 'Deploy / Deactivate this Flow', body, doc, width: '380px' });
 }
 
 export function _flowDeployTestApi() {

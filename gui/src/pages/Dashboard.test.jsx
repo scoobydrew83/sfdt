@@ -77,6 +77,22 @@ describe('Dashboard — drift activity card', () => {
     expect(screen.queryByText('No drift')).toBeNull();
   });
 
+  it('U024: an incomplete drift check is shown as incomplete with the number not compared, never as Clean or as no scan', async () => {
+    api.drift.mockResolvedValue({
+      date: '2026-12-30T12:00:00.000Z',
+      status: 'incomplete',
+      components: [{ name: 'Sales/', type: 'Report', drift: 'Not compared', reason: 'a folder' }],
+    });
+    render(<Dashboard project={null} />);
+    await waitFor(() => expect(screen.getByText(/Drift check — incomplete, 1 component not compared/)).toBeInTheDocument());
+    expect(screen.getAllByText('Incomplete').length).toBeGreaterThan(0);
+    expect(screen.getByText('1 not compared')).toBeInTheDocument();
+    expect(screen.queryByText('Clean')).toBeNull();
+    expect(screen.queryByText('No drift')).toBeNull();
+    expect(screen.queryByText('No scan yet')).toBeNull();
+    expect(screen.queryByText(/components differ/)).toBeNull();
+  });
+
   it('U021: components recorded as Added, Modified or Deleted count as differing', async () => {
     api.drift.mockResolvedValue({
       date: '2026-12-18T12:00:00.000Z',

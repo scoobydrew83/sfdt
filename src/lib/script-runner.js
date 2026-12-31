@@ -48,6 +48,8 @@ export function buildScriptEnv(config) {
   env.SFDT_ROLLBACK_MANIFEST = '';
   env.SFDT_DEPLOY_OUTPUT_FILE = '';
   env.SFDT_CONFIRM_ORG = '';
+  // GUARD(test: test/script-runner.test.js::U023: blanks the drift direction, so an exported value cannot turn a run of the dashboard or the bridge around): only sfdt drift --direction sets it
+  env.SFDT_DRIFT_DIRECTION = '';
   // GUARD(test: test/lib/script-runner.test.js::lets user-exported SFDT_DEFAULT_BRANCH and SFDT_PARALLEL_DELAY win over config): scripts used to read this from the environment, so it wins
   env.SFDT_DEFAULT_BRANCH = process.env.SFDT_DEFAULT_BRANCH || config.defaultBranch || 'main';
   env.SFDT_PREFLIGHT_ENFORCE_TESTS = config.deployment?.preflight?.enforceTests ? 'true' : '';

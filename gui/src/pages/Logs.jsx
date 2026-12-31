@@ -97,7 +97,7 @@ function LogDetail({ log }) {
             <tr key={i}>
               <td>{c.name}</td>
               <td style={{ color: 'var(--fg-muted)' }}>{c.type}</td>
-              <td>{c.drift}</td>
+              <td>{c.reason ? `${c.drift}: ${c.reason}` : c.drift}</td>
             </tr>
           ))}
         </tbody>

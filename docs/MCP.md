@@ -267,6 +267,9 @@ Deploys a manifest, or with `smart: true` the smart delta, to the target org. It
   and in `sfdt_retrofit`, in the mode of `deployment.smart.overwriteGuard`; no tool argument changes it.
   A validation (the default of `sfdt_retrofit`) is never stopped. In a real deploy with `block`, a changed
   or unverified member stops the deploy and the call fails.
+* `sfdt_retrofit` returns `notInSource`, the local components the source org does not have (deleted there, or
+  never there), and `notJudged`, those its listing cannot prove absent. `includeDeletions: true` removes the
+  first in the retrofit commit; without it nothing is removed (see [USAGE](./USAGE.md#sfdt-retrofit)).
 
 #### `sfdt_quick_deploy`
 Promotes a previously validated metadata validation job (`sf project deploy quick`). The manifest is archived and the `deploy-success` notification is sent only after the promotion succeeds; a failed promotion exits non-zero and archives nothing.
@@ -298,12 +301,13 @@ Each `failed[].error` is a short classified reason such as `http 404`, `http 307
 ### 3. Analysis & Observe
 
 #### `sfdt_drift`
-Runs metadata drift checks between local directories and the target org.
+Runs metadata drift checks between local directories and the target org. `driftStatus` is `clean` only when everything was compared and nothing differs, `drift` when a component differs, and `incomplete` when nothing differs but components were not compared (their `drift` is `Not compared`, with a `reason`; `notCompared` counts them). An org without source tracking is compared by retrieving what the local source holds (`comparedBy` is `content`); see `sfdt drift` in `docs/USAGE.md`.
 * **Arguments:**
   * `org` (string, optional): Target org.
+  * `direction` (`pull` | `deploy`, optional): `pull` (default) is what a retrieve from the org would change in the local source, `deploy` what a deploy of the local source would change in the org.
 
 #### `sfdt_compare`
-Compares metadata between two orgs, or local source and an org.
+Compares metadata between two orgs, or local source and an org, by name. `contentCompared` in the result is `false`: `both` says that both sides have a member of that name, not that its content is the same. `notCompared` names the types that were left out.
 * **Arguments:**
   * `source` (string, required): Source org or "local".
   * `target` (string, required): Target org alias.
@@ -364,7 +368,7 @@ Reports Apex code coverage for an org — org-wide percentage plus per-class cov
   * `org` (string, optional): org alias; defaults to `config.defaultOrg`.
 
 #### `sfdt_scan`
-Fetches the complete metadata inventory of an org (all component types and members). Read-only.
+Fetches the metadata inventory of an org: every type the org lists with its child types, and reports, dashboards, documents and email templates folder by folder. `notCovered` in the result names the types that could not be listed (`failed`), the types the org cannot list (`unlistable`) and the folders that could not be listed (`folders`). Read-only.
 * **Arguments:**
   * `org` (string, optional): org alias; defaults to `config.defaultOrg`.
 

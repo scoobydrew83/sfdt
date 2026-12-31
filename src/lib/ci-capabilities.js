@@ -9,7 +9,7 @@
  */
 
 export const CI_PROVIDERS = ['github', 'gitlab', 'azure', 'bitbucket'];
-export const CI_TYPES = ['monitor', 'deploy', 'release', 'scratch', 'agent-test', 'archive'];
+export const CI_TYPES = ['monitor', 'deploy', 'release', 'scratch', 'agent-test', 'archive', 'backup'];
 export const AUTH_METHODS = ['sfdx-url', 'jwt'];
 export const RUNNERS = ['npx', 'docker', 'action'];
 

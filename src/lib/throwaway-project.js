@@ -34,21 +34,21 @@ const PROJECT_SETTINGS = ['sourceApiVersion', 'registryCustomizations', 'registr
 const CONFIG_SETTINGS = { 'org-api-version': 'apiVersion', 'disable-telemetry': 'disableTelemetry' };
 
 // GUARD(test: test/lib/throwaway-project.test.js::without a .forceignore in the project it writes one that excludes nothing): a file above the temporary folder would apply its rules
-const EXCLUDE_NOTHING = '!**\n';
+export const EXCLUDE_NOTHING = '!**\n';
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'];
 const RM = { recursive: true, force: true, maxRetries: 5, retryDelay: 50 };
 
-/** The throwaway projects that are on disk: folder → the `sf` process running in it, if any. */
+/** The throwaway projects that are on disk: folder → the `sf` processes running in it. */
 const live = new Map();
 /** Whether the listeners below are set: as long as there is a throwaway project. */
 let watching = false;
 
 function removeAllNow() {
-  for (const [folder, child] of live) {
+  for (const [folder, children] of live) {
     try {
       // GUARD(test: test/lib/throwaway-project.test.js::a signal stops sf, deletes the folder and still ends the process): sf would go on writing into the folder being deleted
-      child?.kill?.('SIGKILL');
+      for (const child of children) child.kill?.('SIGKILL');
       rmSync(folder, RM);
     } catch {
     }
@@ -87,7 +87,7 @@ const readJson = async (file) => {
 const pick = (from, keys) => Object.fromEntries(keys.filter((key) => from?.[key] !== undefined).map((key) => [key, from[key]]));
 
 /** The settings of `CONFIG_SETTINGS` the project's local Salesforce CLI config has. */
-async function localConfig(projectRoot) {
+export async function localConfig(projectRoot) {
   const [current, older] = await Promise.all(
     [path.join('.sf', 'config.json'), path.join('.sfdx', 'sfdx-config.json')].map((file) =>
       readJson(path.join(projectRoot, file)).catch(() => ({})),
@@ -103,6 +103,43 @@ async function localConfig(projectRoot) {
 
 /** The rules of a `.forceignore`; one that cannot be read excludes nothing, as in the Salesforce CLI. */
 const rulesOf = (file) => fsp.readFile(file, 'utf8').catch(() => EXCLUDE_NOTHING);
+
+export async function createTemporaryFolder(prefix) {
+  // GUARD(test: test/lib/throwaway-project.test.js::is made below the resolved temporary folder, which sf compares with its own): sf compares this path with its own resolved working directory
+  const temp = await fsp.realpath(os.tmpdir());
+  let folder;
+  watch();
+  try {
+    // GUARD(test: test/lib/throwaway-project.test.js::is known to the clean-up at exit from the moment its folder exists): an exit before the folder is recorded would leave org metadata behind
+    folder = mkdtempSync(path.join(temp, prefix));
+    live.set(folder, new Set());
+  } finally {
+    unwatch();
+  }
+
+  const sfIn = async (cwd, args, options = {}) => {
+    const child = execa('sf', args, { ...options, cwd });
+    live.get(folder)?.add(child);
+    try {
+      return await child;
+    } finally {
+      live.get(folder)?.delete(child);
+    }
+  };
+
+  const remove = async () => {
+    try {
+      await fsp.rm(folder, RM);
+      live.delete(folder);
+      unwatch();
+    } catch (err) {
+      // GUARD(test: test/lib/throwaway-project.test.js::U115: the warning about a file that cannot be deleted gives the reason of the): Node.js hides the real reason behind ENOTDIR
+      const reason = err?.code === 'ENOTDIR' ? await fsp.unlink(err.path).then(() => err, (real) => real) : err;
+      console.warn(`Warning: the temporary folder ${folder} could not be deleted (${reason?.code ?? reason?.message}). It can hold metadata of the org.`);
+    }
+  };
+  return { folder, sfIn, remove };
+}
 
 /**
  * Make a throwaway project in which a retrieve gives what it would have given in
@@ -137,29 +174,7 @@ export async function createThrowawayProject(projectRoot, target) {
   if (relativeTarget === '' || relativeTarget.startsWith('..') || path.isAbsolute(relativeTarget)) {
     throw new Error(`Cannot retrieve into ${target}: it is not a folder inside the project ${projectRoot}.`);
   }
-  // GUARD(test: test/lib/throwaway-project.test.js::is made below the resolved temporary folder, which sf compares with its own): sf compares this path with its own resolved working directory
-  const temp = await fsp.realpath(os.tmpdir());
-  let folder;
-  watch();
-  try {
-    // GUARD(test: test/lib/throwaway-project.test.js::is known to the clean-up at exit from the moment its folder exists): an exit before the folder is recorded would leave org metadata behind
-    folder = mkdtempSync(path.join(temp, 'sfdt-retrieve-'));
-    live.set(folder, null);
-  } finally {
-    unwatch();
-  }
-
-  const remove = async () => {
-    try {
-      await fsp.rm(folder, RM);
-      live.delete(folder);
-      unwatch();
-    } catch (err) {
-      // GUARD(test: test/lib/throwaway-project.test.js::U115: the warning about a file that cannot be deleted gives the reason of the): Node.js hides the real reason behind ENOTDIR
-      const reason = err?.code === 'ENOTDIR' ? await fsp.unlink(err.path).then(() => err, (real) => real) : err;
-      console.warn(`Warning: the temporary folder ${folder} could not be deleted (${reason?.code ?? reason?.message}). It can hold metadata of the org.`);
-    }
-  };
+  const { folder, sfIn, remove } = await createTemporaryFolder('sfdt-retrieve-');
 
   try {
     const forProject = findForceIgnore(projectRoot);
@@ -190,15 +205,7 @@ export async function createThrowawayProject(projectRoot, target) {
       await fsp.writeFile(path.join(cwd, '.sf', 'config.json'), JSON.stringify(config, null, 2));
     }
 
-    const sf = async (args, options = {}) => {
-      const child = execa('sf', args, { ...options, cwd });
-      live.set(folder, child);
-      try {
-        return await child;
-      } finally {
-        if (live.has(folder)) live.set(folder, null);
-      }
-    };
+    const sf = (args, options) => sfIn(cwd, args, options);
     return { folder, cwd, outputDir, sf, remove };
   } catch (err) {
     await remove();

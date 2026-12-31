@@ -45,7 +45,7 @@ manifest. Pairs with the SFDT Chrome extension and the [VS Code extension](https
 - **Local web dashboard** for test results, preflight, drift monitoring, and org comparison (`sfdt ui`)
 - **Smart delta deployments** — minimal git-delta package with overwrite protection, automatic test-level selection, optional AI / coding-agent auto-fix (`sfdt deploy --smart`)
 - **Scheduled org monitoring & backup** — `sfdt monitor --backup`, notification digests, and CI monitor templates
-- **CI/CD pipeline templates** for GitHub, GitLab, Azure, and Bitbucket (`sfdt ci init` — monitor, PR validation, approval-gated release, scratch-org CI, daily evidence archive; `sfdt ci doctor` checks that the stored CI secret still signs in; `sfdt ci describe --json` gives agents the pipeline rules), plus a published **GitHub Action** (`uses: scoobydrew83/sfdt@v0`); PR decoration (`sfdt pr comment`) and cross-org retrofit (`sfdt retrofit`)
+- **CI/CD pipeline templates** for GitHub, GitLab, Azure, and Bitbucket (`sfdt ci init` — monitor, PR validation, approval-gated release, scratch-org CI, daily evidence archive, org backup as git history; `sfdt ci doctor` checks that the stored CI secret still signs in; `sfdt ci describe --json` gives agents the pipeline rules), plus a published **GitHub Action** (`uses: scoobydrew83/sfdt@v0`); PR decoration (`sfdt pr comment`) and cross-org retrofit (`sfdt retrofit`)
 - **Multi-channel notifications** — Slack, MS Teams, Google Chat, email, webhook, and Grafana Loki, with optional AI executive-summary digests (`sfdt notify`)
 - **Salesforce CLI plugin** exposing every command as `sf sfdt <command>` (`sf plugins install @sfdt/plugin`)
 - Works with **any** Salesforce DX project — no project-specific values hardcoded
@@ -59,7 +59,7 @@ For in-depth command walkthroughs and workflow examples, see [docs/USAGE.md](doc
 | Workspace | What it is | Status |
 |---|---|---|
 | **`@sfdt/cli`** (`/src`, `/bin`, `/scripts`) | The npm CLI documented below. | Published to npm |
-| **`@sfdt/extension`** (`/extension`) | Chrome extension for Salesforce Flow Builder + Setup productivity. Talks to the CLI via the local bridge for deploy / rollback / quality / AI features. See [extension/README.md](extension/README.md) and [extension/PRIVACY.md](extension/PRIVACY.md). | Published to the Chrome Web Store |
+| **`@sfdt/extension`** (`/extension`) | Chrome extension for Salesforce Flow Builder + Setup productivity. Talks to the CLI via the local bridge for deploy / deactivate / quality / AI features. See [extension/README.md](extension/README.md) and [extension/PRIVACY.md](extension/PRIVACY.md). | Published to the Chrome Web Store |
 | **`sfdt-devtools`** (`/vscode`) | VS Code extension — a CLI-backed command center (Org Health sidebar, command palette, CodeLens, diagnostics, embedded dashboard); it drives the `sfdt` binary and reimplements no logic. See [vscode/README.md](vscode/README.md). | [Published to the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=sfdt.sfdt-devtools) |
 | **`@sfdt/flow-core`** (`/packages/flow-core`) | Shared TypeScript library — Flow normalization, rules engine, scoring, and the versioned bridge contract. Consumed by both CLI and extension. | Published to npm (publishes alongside the CLI) |
 | **`@sfdt/plugin`** (`/packages/plugin`) | Salesforce CLI plugin — a thin oclif wrapper exposing every command as `sf sfdt <command>`. Forwards argv to the bundled `sfdt` binary; reimplements no logic. | Published to npm (publishes alongside the CLI) |
@@ -413,7 +413,7 @@ Use `sfdt pull` to retrieve all configured metadata types from `defaultOrg` of `
 
 ### Pull Cache
 
-`sfdt pull` uses a SQLite cache (stored in `.sfdt/cache/`) to track retrieved components and their modification dates. On subsequent runs, only components that have changed in the org are re-fetched, significantly reducing retrieval time for large orgs.
+An org with source tracking is pulled with its own tracking, and a conflict with local changes stops the pull (see `sfdt pull` in `docs/USAGE.md`). For any other org, with `--full`, or when `pullConfig.metadataTypes` is set, `sfdt pull` uses a SQLite cache (stored in `.sfdt/cache/`) to track retrieved components and their modification dates. On subsequent runs, only components that have changed in the org are re-fetched, significantly reducing retrieval time for large orgs.
 
 Cache behavior is controlled via `pullCache` in `.sfdt/config.json`:
 
@@ -429,7 +429,7 @@ Cache behavior is controlled via `pullCache` in `.sfdt/config.json`:
 
 | Flag | Description |
 |------|-------------|
-| `sfdt pull` | Incremental pull — only retrieves changed components |
+| `sfdt pull` | Retrieves what changed in the org |
 | `sfdt pull --full` | Force full retrieve and rebuild the cache |
 | `sfdt pull --status` | Show cache status (last pull time, component counts) |
 

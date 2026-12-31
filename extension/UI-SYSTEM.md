@@ -515,7 +515,7 @@ computed per render (`lib/popup.ts:254-267`) and comes to between one and three:
 |---|--:|
 | Salesforce tab, Chrome | 3 — Workspace, side panel, Quick menu |
 | Non-Salesforce tab, Chrome | 2 |
-| Firefox (no `chrome.sidePanel`) | 1–2 |
+| A Chrome without `chrome.sidePanel` | 1–2 |
 
 A 2×2 whose fourth cell is always empty is a list with extra steps. Settings is
 the only candidate to fill it and it is deliberately in the footer

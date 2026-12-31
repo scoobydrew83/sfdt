@@ -83,3 +83,29 @@ export function forceIgnoredDirectory(absDir) {
   // GUARD(test: test/lib/forceignore.test.js::U115: a rule that matches only directories applies to the directory itself): a rule that ends in a slash matches only with the trailing slash
   return ignore().add(contents).ignores(`${relative}/`) ? { reason: 'rule', file, relative } : null;
 }
+
+/**
+ * A function that says whether the rules of the nearest `.forceignore` at or
+ * above `absDir` exclude a file, given its path relative to `absDir` with
+ * forward slashes. Without a readable file it excludes nothing. The Salesforce
+ * CLI also asks whether a file it has not written yet is excluded as a
+ * directory, so a rule that ends in a slash excludes a file of that name.
+ *
+ * @param {string} absDir - absolute directory, which need not exist
+ * @returns {(relativeFile: string) => boolean}
+ */
+export function forceIgnoredFiles(absDir) {
+  const forceignore = findForceIgnore(absDir);
+  if (!forceignore) return () => false;
+  let rules;
+  try {
+    rules = ignore().add(readFileSync(forceignore, 'utf8'));
+  } catch {
+    return () => false;
+  }
+  const place = path.relative(path.dirname(forceignore), path.resolve(absDir)).split(path.sep).filter(Boolean);
+  return (relativeFile) => {
+    const file = [...place, relativeFile].join('/');
+    return rules.ignores(file) || rules.ignores(`${file}/`);
+  };
+}

@@ -353,14 +353,16 @@ records no sync. `off` skips the check. With `--json`, a stopped deploy is an er
 exit code 1 and `data.failure`; the members are listed on stderr. `sfdt retrofit` deploys through the
 same path, so the guard runs there too (see [sfdt retrofit](#sfdt-retrofit)).
 
-The record of the last sync is the per-org cache in `.sfdt/cache/<org>.db`. Two commands write it:
+The record of the last sync is the per-org cache in `.sfdt/cache/<org>.db`. A smart deploy and both ways of a pull write it:
 
 - A successful smart deploy that ran with the guard in `warn` or `block` records the date and user
   the org reports for each member it deployed, children included, and forgets the members it
   deleted. A deploy with the guard `off` reads nothing from the org and records nothing: the next
   guarded deploy of the same members reports your own deploy as a change in the org (or, where
   there was no record yet, as unverified).
-- `sfdt pull` records the date of each member it retrieved from the default org, for the types it
+- `sfdt pull` with the org's source tracking records the date and user the org reports for each
+  component it retrieved, and forgets a component the org deleted or reported no date for.
+- `sfdt pull` with the cache records the date of each member it retrieved from the default org, for the types it
   lists: those the org names as metadata types, or `pullConfig.metadataTypes` when that is set. An
   object is among them; its fields, record types and other children, and single labels, are not
   unless `pullConfig.metadataTypes` names their types. After a pull alone, a `block` deploy of an
@@ -482,7 +484,7 @@ sfdt preflight --strict
 **What it checks** (configured in `new/preflight.sh` and controlled by `.sfdt/config.json`):
 
 - Branch naming conventions (warn or fail, depending on `preflight.enforceBranchNaming`)
-- Apex tests and org-wide coverage (warn or fail, depending on `preflight.enforceTests`): with `enforceTests` on, preflight runs `sf apex run test --test-level RunLocalTests --code-coverage` against the org of the run, names that org in its output, and compares the org-wide coverage with `deployment.coverageThreshold` (default 75). A run that reports no coverage figure is a warning, not 0%. For `sfdt preflight` (it has no `--org`) the org of the run is an `SFDT_TARGET_ORG` exported by the caller (the dashboard sets it), or else `defaultOrg`. The preflight of `sfdt deploy` tests the org the deploy that follows goes to. With `--smart` that is `--org` or else `defaultOrg`. Without `--smart` the preflight is given the same `SFDT_TARGET_ORG` as the deploy script, or none as the deploy script is; both scripts then read an `SFDT_TARGET_ORG` exported by the caller (the dashboard and the MCP deploy tools set it), or else `defaultOrg`. One case is left: when the deploy script asks for the org in its own menu (the manifest flow in a terminal), it asks after the preflight has run. The preflight has then tested the exported `SFDT_TARGET_ORG` or else `defaultOrg`, and says so (`Checking Apex tests in <org>...`); the org picked in the menu is not tested again.
+- Apex tests and org-wide coverage (warn or fail, depending on `preflight.enforceTests`): with `enforceTests` on, preflight runs `sf apex run test --test-level RunLocalTests --code-coverage` against the org of the run, names that org in its output, and compares the org-wide coverage with `deployment.coverageThreshold` (default 75). A run that reports no coverage figure is a warning, not 0%. A test run the Salesforce CLI ends with the error name `NamedOrgNotFoundError` (an alias that is not signed in), `NoDefaultEnvError`, `DomainNotFoundError` or `RefreshTokenAuthError` is the warning `Apex tests skipped — org unreachable`, a NO-GO only in strict mode; a run that fails under any other name is a failure. For `sfdt preflight` (it has no `--org`) the org of the run is an `SFDT_TARGET_ORG` exported by the caller (the dashboard sets it), or else `defaultOrg`. The preflight of `sfdt deploy` tests the org the deploy that follows goes to. With `--smart` that is `--org` or else `defaultOrg`. Without `--smart` the preflight is given the same `SFDT_TARGET_ORG` as the deploy script, or none as the deploy script is; both scripts then read an `SFDT_TARGET_ORG` exported by the caller (the dashboard and the MCP deploy tools set it), or else `defaultOrg`. One case is left: when the deploy script asks for the org in its own menu (the manifest flow in a terminal), it asks after the preflight has run. The preflight has then tested the exported `SFDT_TARGET_ORG` or else `defaultOrg`, and says so (`Checking Apex tests in <org>...`); the org picked in the menu is not tested again.
 - CHANGELOG.md has unreleased content (warn or fail, depending on `preflight.enforceChangelog`)
 
 To make warnings into hard failures, set the enforcement flags in `.sfdt/config.json`:
@@ -969,15 +971,25 @@ With `--json` the same list is `result.notDeleted`. Its `code` is `in-source` (t
 
 ### sfdt pull
 
-Pulls metadata from the configured default org into your local source directory using a SQLite-backed cache for incremental retrieves. Only components that have changed in the org since the last pull are re-fetched, making subsequent pulls significantly faster.
+Pulls what changed in the configured default org into your local source directory. The output says in its first line which of two ways the pull went.
 
-After a pull, the cache records the components that were retrieved and keeps every other cached row; a row is removed only when the org's fresh listing no longer contains that component (for the metadata types that listing covers). So a pull after an incremental pull fetches only what changed since.
+**An org with source tracking** (a scratch org, or a sandbox with tracking turned on) is pulled with its own tracking. sfdt lists no inventory and does not read the cache. It first asks `sf project retrieve preview --target-org <org>` what changed in the org since this project last retrieved from or deployed to it, and stops before it retrieves anything, with exit code 1, in three cases:
+
+- A component changed both in the org and in the local source. The pull names each such component with its files and says how to go on. In a project that never retrieved from or deployed to the org, every component that both sides hold is such a conflict.
+- A file of a component that the pull would overwrite or delete holds uncommitted changes. The pull names the files: commit or stash them and pull again. The Salesforce CLI (2.161.16) reports no conflict for a component that was deleted in the org, also when its local file was changed, and deletes the file.
+- The pull would delete a file that the git repository of the project holds no copy of: git ignores it, it is in a submodule or outside the repository, or there is no repository. The pull names the files and says how to go on. A pull that only overwrites such a file does not stop, so keep a copy of work in ignored files.
+
+Otherwise it runs one `sf project retrieve start --target-org <org>` without a selection and without `--ignore-conflicts`, which brings the changes and deletes the local files of a component that was deleted in the org, and lists what it did. `--dry-run` shows the answer of the preview: the changes, the deletions and the conflicts. For an org that sf records as tracking, `--status` says that a pull uses its source tracking, and the cache only with `--full`.
+
+**The cache** is used for an org without source tracking (production, most Developer Edition orgs), with `--full`, and in a project that sets `pullConfig.metadataTypes`, since the tracking of the org cannot be limited to those types. sfdt takes the answer from `tracksSource` in `sf org list`; when sf has no record for the org, the preview is tried and the name of its error decides. Only components that have changed in the org since the last pull are re-fetched, making subsequent pulls significantly faster. The Salesforce CLI reports no conflict on an org without source tracking, so before it retrieves, `sfdt pull` asks git whether a file of a component it is about to retrieve holds uncommitted changes. If one does, it names the files, retrieves nothing and exits 1: commit or stash them and pull again. Git cannot tell for a file that it ignores, for one in a submodule or outside the project's repository, and in a folder that is not a git repository: the pull overwrites such a file without a warning, so keep a copy of work in ignored files. The dashboard's delta pull chooses between the two ways by the same rule and stops for the same reasons. **Cancel** on its Pull page keeps a delta pull from starting its retrieve. A retrieve that has already started is ended only for an org without source tracking; otherwise it runs to its end, because ending the Salesforce CLI while it records the tracking can make it say that the org has no changes. A pull that retrieves in several batches starts no further batch.
+
+After a pull with the cache, the cache records the components that were retrieved and keeps every other cached row; a row is removed only when the org's fresh listing no longer contains that component (for the metadata types that listing covers). So a pull after an incremental pull fetches only what changed since.
 
 ```bash
-sfdt pull             # incremental — only changed components
-sfdt pull --full      # force full retrieve and rebuild cache
+sfdt pull             # what changed in the org
+sfdt pull --full      # everything the org lists, with the cache, and rebuild the cache
 sfdt pull --status    # show cache status (last pull time, component counts)
-sfdt pull --dry-run   # preview what would be retrieved without making changes
+sfdt pull --dry-run   # show what would be retrieved without retrieving
 sfdt pull --metadata ApexClass:MyClass --org uat   # only this metadata, from this org
 ```
 
@@ -1018,9 +1030,11 @@ Cache behavior is controlled via `pullCache` in `.sfdt/config.json` (set during 
 
 Add or remove metadata types to control what gets pulled. Run `sfdt pull` after changes are made directly in the org (e.g. by an admin) to bring your source directory in sync. Use `--full` to reset the cache and force a complete re-retrieve.
 
+**What the pull lists:** the component list holds the metadata types the org lists, or those of `metadataTypes`, as they are named: no child type is added to a parent, since the parent's retrieve already brings them. Reports, dashboards, documents and email templates are listed folder by folder and so are pulled too; a folder itself is not listed. When a type or a folder could not be listed, the pull says `The pull is incomplete:` with their names, pulls the rest, and with nothing left to pull says `Nothing to pull in what could be listed` instead of calling the org up to date.
+
 **Which org:** `sfdt pull` reads `defaultOrg` of `.sfdt/config.json`. The component list and every retrieve name that org (`--target-org`); the Salesforce CLI's own default org (`sf config get target-org`, `SF_TARGET_ORG`) is not used, even when it is a different org.
 
-**A batch that fails:** the smart pull (also with `--full`) retrieves the components in batches (`pullCache.batchSize`, default 100), each as its own `sf project retrieve start`. When the org has no source tracking, up to `pullCache.parallelism` (default 5) of them run side by side. Against a source-tracked org (a scratch org, or a sandbox with source tracking), or when `sfdt` cannot tell, they run one at a time: those processes share the Salesforce CLI's local source-tracking store, and side by side they can damage it (`isomorphic-git error: Invalid checksum in GitIndex buffer` or `Index file is empty`, seen with Salesforce CLI 2.161.16). Every later retrieve then fails, also a plain `sf project retrieve start`. To repair a damaged store, note the local changes you have not deployed yet, delete the folder `.sf/orgs/<id of the org>/localSourceTracking` in the project and run `sf project reset tracking --no-prompt --target-org <org>`; the Salesforce CLI then takes the project and the org to be in sync. `sf project delete tracking` does not repair it. For the same reason, do not run two pulls or retrofits in one project at the same time, and after cancelling one wait until its `sf` process has ended. A batch the Salesforce CLI ended with an error is run again after the other batches have finished, one batch at a time: once as it is, unless the error names a metadata type the Salesforce CLI does not know (next paragraph). If it works then, its components count like any others. If it fails again, it is listed once under `N batch(es) had errors`, starting `Retried once on its own and failed again:`. A batch that timed out, was cancelled or could not be started is not run again. When a batch failed, `sfdt pull` ends with exit code 1; what was retrieved stays in the project and in the cache, so the next `sfdt pull` asks for the rest. Components left out only because the Salesforce CLI does not know their type do not make it fail. `sfdt retrofit` and the dashboard's delta pull retrieve in the same way, `sfdt monitor backup` always side by side, and all run a failed batch again in the same way (a dashboard pull that has been cancelled runs no batch again; the batches of a backup do not share a source-tracking store), and each gives the reasons: `sfdt retrofit` prints `N batch(es) had errors:` and the first ten reasons (all of them in `retrieveErrors` with `--json`), the dashboard lists the first 20 in the log of the pull (followed by `… +N more` when there are more), and a backup has the first 20 of them as findings. When the project's source has local changes that conflict with changes in a source-tracked org, a batch of `sfdt pull` that names such a component can still fail, also with `--full` and also when it is run again: of these four, only a backup is not affected by such a conflict, because it does not retrieve in the project (see **Backup** under `sfdt monitor`).
+**A batch that fails:** a pull with the cache (also with `--full`) retrieves the components in batches (`pullCache.batchSize`, default 100), each as its own `sf project retrieve start`. When the org has no source tracking, up to `pullCache.parallelism` (default 5) of them run side by side. Against a source-tracked org (a scratch org, or a sandbox with source tracking), or when `sfdt` cannot tell, they run one at a time: those processes share the Salesforce CLI's local source-tracking store, and side by side they can damage it (`isomorphic-git error: Invalid checksum in GitIndex buffer` or `Index file is empty`, seen with Salesforce CLI 2.161.16). Every later retrieve then fails, also a plain `sf project retrieve start`. To repair a damaged store, note the local changes you have not deployed yet, delete the folder `.sf/orgs/<id of the org>/localSourceTracking` in the project and run `sf project reset tracking --no-prompt --target-org <org>`; the Salesforce CLI then takes the project and the org to be in sync. `sf project delete tracking` does not repair it. For the same reason, do not run two pulls or retrofits in one project at the same time, and after cancelling one wait until its `sf` process has ended. A batch the Salesforce CLI ended with an error is run again after the other batches have finished, one batch at a time: once as it is, unless the error names a metadata type the Salesforce CLI does not know (next paragraph). If it works then, its components count like any others. If it fails again, it is listed once under `N batch(es) had errors`, starting `Retried once on its own and failed again:`. A batch that timed out, was cancelled or could not be started is not run again. When a batch failed, `sfdt pull` ends with exit code 1; what was retrieved stays in the project and in the cache, so the next `sfdt pull` asks for the rest. Components left out only because the Salesforce CLI does not know their type do not make it fail. `sfdt retrofit` and the dashboard's delta pull retrieve in the same way, `sfdt monitor backup` always side by side, and all run a failed batch again in the same way (a dashboard pull that has been cancelled runs no batch again; the batches of a backup do not share a source-tracking store), and each gives the reasons: `sfdt retrofit` prints `N batch(es) had errors:` and the first ten reasons (all of them in `retrieveErrors` with `--json`), the dashboard lists the first 20 in the log of the pull (followed by `… +N more` when there are more), and a backup has the first 20 of them as findings. When the project's source has local changes that conflict with changes in a source-tracked org, a batch of `sfdt pull` that names such a component can still fail, also with `--full` and also when it is run again: of these four, only a backup is not affected by such a conflict, because it does not retrieve in the project (see **Backup** under `sfdt monitor`).
 
 **Components that share one file:** some components normally have no file of their own in the project. Every `CustomLabel` is then in `CustomLabels.labels-meta.xml`, and single workflow alerts and rules, sharing rules, matching rules and assignment, auto-response and escalation rules are in the file of their object. A project can change that with `sourceBehaviorOptions` in `sfdx-project.json`: with `decomposeCustomLabelsBeta2` or `decomposeWorkflowBeta`, for example, custom labels or the single parts of a workflow have files of their own. When two batches each retrieve some of the components of one shared file, the file written last can replace the other. `sfdt` therefore puts all the components it retrieves that normally belong in one such file into the same batch, whatever `sourceBehaviorOptions` says, and also when there are more than `pullCache.batchSize`. Such a larger batch names its components in a temporary `package.xml` (`--manifest`) instead of one `--metadata` per component. When `sfdt` writes into the project (`sfdt pull`, `sfdt retrofit`, the dashboard's delta pull), it asks for the whole file (for example `Workflow:Account`) even if only one alert in it changed, because the Salesforce CLI would otherwise rewrite the file with only that alert. This also holds for `--metadata` and pull groups, but not for `--manifest`: list the parent in the manifest yourself. Custom labels are the exception: the Salesforce CLI adds them to the labels already in the file. The Salesforce CLI can overwrite local edits of a shared file without reporting a conflict, so commit them before a pull. The one-batch rule holds for `sfdt pull`, `sfdt retrofit` (whose default types include `CustomLabel`), the dashboard's delta pull and `sfdt monitor backup`.
 
@@ -1035,6 +1049,8 @@ Detects metadata drift between your local source files and a target org. Drift o
 ```bash
 sfdt drift
 sfdt drift --org staging
+sfdt drift --direction deploy       # what a deploy of the local source would change
+sfdt drift --fail-on-drift          # exit 1 when a component differs
 ```
 
 **Options:**
@@ -1042,10 +1058,24 @@ sfdt drift --org staging
 | Option | Description |
 |---|---|
 | `--org <alias>` | Target org alias to check for drift (defaults to `config.defaultOrg`) |
+| `--direction <pull\|deploy>` | `pull` (default): what a retrieve from the org would change in the local source. `deploy`: what a deploy of the local source would change in the org |
+| `--fail-on-drift` | Exit 1 when the status is `drift`. Without it the exit code says only whether the check ran |
+| `--json` | One JSON envelope on stdout: `driftStatus`, `direction`, `comparedBy`, `notCompared` and `components` |
 
 Use drift detection as a pre-deployment sanity check to ensure no one has been making changes directly in the org that would be overwritten by your deployment.
 
-The check runs `sf project retrieve preview --json`, which needs an org with source tracking (scratch orgs and sandboxes with tracking turned on). It reads the result's `toRetrieve` (changed in the org: **Modified** when a local file backs the component, **Added** when it does not), `toDelete` (**Deleted**: gone from the org, still in local source) and `conflicts` (changed on both sides: listed as conflicts, recorded as **Modified**). Components matched by `.forceignore` are counted and shown but are not drift. Only the JSON on stdout is read; what `sf` prints on stderr (such as an update notice) is shown when the preview fails. The command fails instead of reporting the org as clean when the preview cannot be read: `sf` exits non-zero or returns a non-zero `status`, `toRetrieve`, `toDelete` or `conflicts` is not an array, or a listed component has no `fullName`. A drift run started from the dashboard that fails is recorded in `logs/drift-latest.json` with status `error` ("drift is unknown"), never as clean; the Drift page, the dashboard card and the bridge `drift` kind (Chrome Drift Check tool) show that status.
+**The status** is `clean`, `drift` or `incomplete`. `clean` means that everything was compared and nothing differs. `incomplete` means that nothing that was compared differs, but one or more components were not compared: they are listed with the state **Not compared** and the reason, and `notCompared` counts them. `--fail-on-drift` fails on `drift` only; on `incomplete` it exits 0 and prints a warning. The dashboard (Drift page, dashboard card, Logs), the VS Code Org Health tree, the bridge `drift` kind (Chrome Drift Check tool) and the MCP tool `sfdt_drift` show `incomplete` as its own state, never as clean or in sync.
+
+**`--direction deploy`** reads `sf project deploy preview --json`: `toDeploy` is **Modified** (new or changed in the local source: the preview does not tell the two apart), `toDelete` is **Deleted** (deleted from the local source, still in the org), and `conflicts` are listed as conflicts.
+
+**An org without source tracking** (production, most Developer Edition orgs, a sandbox with tracking turned off). The Salesforce CLI cannot say what changed there, so `sfdt drift` says that the org has no source tracking, retrieves everything the package directories of the project hold into a temporary project, never into yours, and compares the files (the same comparison as `sfdt compare --content`). A component whose files are in more than one package directory is **Not compared**. sfdt takes the answer from `tracksSource` in `sf org list`; when sf has no record for the org, the preview runs and its error `NonSourceTrackedOrgError` decides. Any other error of the preview stays an error.
+
+- **Modified**: both sides hold the component and the files differ. A file that was written by hand and deployed, and never retrieved since, also differs, because the org adds default values to it. Retrieve such a component once.
+- **Deleted** (with `--direction deploy`: **Added**): the local source holds it and the org does not. This is said only for a type whose listing in the org is complete; otherwise the component is **Not compared**.
+- **Added** (with `--direction deploy`: **Deleted**): only the org has it. This is reported for the types the local source uses, and only where the org lists nothing but components made by its users (classes, triggers, pages, flows, custom objects and fields and the like). A report, dashboard, document or email template is reported when its folder is in the local source. Standard and managed-package components are left out. Layouts, list views and other types in which the org lists its own components unmarked are not reported; `sfdt compare` lists everything the org holds.
+- **Not compared**: profiles and permission sets (a retrieve returns only a part of them), folders, a component the retrieve did not return, and a type the org could not list (shown under the name `*`). A component kept inside the file of its parent, such as a custom label, is covered by the comparison of that file.
+
+**An org with source tracking** (scratch orgs and sandboxes with tracking turned on). The check runs `sf project retrieve preview --json` and reads the result's `toRetrieve` (changed in the org: **Modified** when a local file backs the component, **Added** when it does not), `toDelete` (**Deleted**: gone from the org, still in local source) and `conflicts` (changed on both sides: listed as conflicts, recorded as **Modified**). Components matched by `.forceignore` are counted and shown but are not drift. Only the JSON on stdout is read; what `sf` prints on stderr (such as an update notice) is shown when the preview fails. The command fails instead of reporting the org as clean when the preview cannot be read: `sf` exits non-zero or returns a non-zero `status`, `toRetrieve`, `toDelete` or `conflicts` is not an array, or a listed component has no `fullName`. A drift run started from the dashboard that fails is recorded in `logs/drift-latest.json` with status `error` ("drift is unknown"), never as clean; the Drift page, the dashboard card and the bridge `drift` kind (Chrome Drift Check tool) show that status.
 
 **See also:** [Drift vs Compare](#drift-vs-compare-choosing-the-right-tool)
 
@@ -1062,6 +1092,7 @@ sfdt compare                                  # local source vs default org
 sfdt compare --target sandbox-uat            # local source vs a named sandbox
 sfdt compare --source prod --target sandbox  # org-to-org comparison
 sfdt compare --output deploy/missing.xml     # write source-only items as package.xml
+sfdt compare --content                       # also compare the content of what both sides hold
 ```
 
 **Options:**
@@ -1071,15 +1102,26 @@ sfdt compare --output deploy/missing.xml     # write source-only items as packag
 | `--source <alias\|local>` | Source side of the comparison. Use `local` for your checked-out source, or an org alias (default: `local`) |
 | `--target <alias>` | Target org alias to compare against (defaults to `config.defaultOrg`) |
 | `--output <file>` | Write a `package.xml` containing only the source-only items (items in source but not in target) to this file |
+| `--content` | Also retrieve the components both sides hold and compare their files |
 
 **How it works:**
 
 1. Fetches metadata inventory from the source (local glob or `sf org list metadata`) and target (`sf org list metadata`).
 2. Diffs the two inventories, classifying each component as `source-only`, `target-only`, or `both`.
 3. Writes the result to `logs/compare-latest.json`.
+
+**What an org's inventory holds:** every metadata type the org lists (`sf org list metadata-types`) and its child types (`CustomField`, `ListView`, `WorkflowAlert` and the others the org names as `childXmlNames`). Reports, dashboards, documents and email templates are listed folder by folder, because the org lists none of them without a folder; a report in a nested folder is listed under the whole path, as in the source (`Sales/West/Pipeline`). The org's own folders are compared with the folders of the local source.
+
+**What is not compared:** a type is compared only when both sides list it. A type that one of the orgs cannot list, that could not be listed, or of which a folder could not be listed is left out, and so is a child type that a local source keeps inside the file of its parent (a `WorkflowAlert`, a sharing rule and the like; custom labels are compared). Their members are in no status. `sfdt compare` prints these types with the reason, and `notCompared` in `logs/compare-latest.json` holds them all.
+
+**Standard and managed components:** a member that only one side has carries `origin` in the results when its org marks it: `managed` for a member of a namespace or of an installed package, `standard` for a standard object and a standard app. `sfdt compare` prints how many there are. The org gives no such mark for standard list views, layouts and profiles, so those are listed as any other member that only the org has.
 4. If `--output` is provided, generates a `package.xml` of source-only components — ready to use as a deployment manifest for promoting source to target.
 
-**Output:** Results are visible in the web dashboard's Compare page, where you can filter by status and trigger an XML diff of individual components that exist in both sides.
+**Names only, unless you ask for content:** without `--content`, `both` says only that both sides have a member of that name. The command prints `Names only: the content of the N component(s) in both was not compared`, and `contentCompared` in `logs/compare-latest.json` is `false`.
+
+**`--content`:** the components both sides hold are retrieved from each org, in source format, into a temporary project that is deleted again; the local side is read where it is. Nothing is written into the project. A component is then `both` when the two sides hold the same files with the same content (spaces and line breaks at the end of a text file aside), `different` when they do not, and `not-compared`, with a `reason`, when it could not be compared: a profile, permission set, muting permission set or permission set group (a retrieve returns only the part of such a file that belongs to the other components of the same request), a component kept inside the file of its parent (a custom label is part of `CustomLabels`, which is compared), a folder, and a component a retrieve did not return (`retrieveErrors` holds what the retrieves reported). An org writes values into a file that a file written by hand can leave out (`<externalId>false</externalId>` in a field, for example), so a local component that was never retrieved from an org can show as `different` from the org it was deployed to. The retrieves take as long as a pull of the same components.
+
+**Output:** Results are visible in the web dashboard's Compare page, where you can filter by status and trigger an XML diff of individual components that exist in both sides. The page compares names; tick **Compare content** before **Run comparison** to compare the content as `--content` does. Without it the page says that content was not compared and shows such a component as **In both**, not as a match or a difference.
 
 **See also:** [Drift vs Compare](#drift-vs-compare-choosing-the-right-tool)
 
@@ -1662,6 +1704,8 @@ sfdt audit licenses --json
 
 `audit` now runs ~15 checks — in addition to the originals it covers inactive flows, inactive validation rules, inactive workflow rules, unused permission sets, connected apps, missing field descriptions, unreferenced Apex, and object- and field-level access lint. Pass `--notify` to dispatch the resulting snapshot through the notifier. Beta/license-gated checks degrade to `warn` (never `error`) when the org can't run them, so a missing API never fails CI.
 
+`apex-unreferenced` splits its query when Salesforce's limit of 2,000 dependency rows cuts the answer off, so a class in use is not listed because of that limit. Salesforce leaves reports out of this data: check them yourself before you delete a class.
+
 Exits non-zero when any check reports `fail` **or** `error` status, so an unreachable org or a missing permission can't read as healthy in CI. Check thresholds are configured under the `audit` block in `.sfdt/config.json`.
 
 The `api-versions` check (and `sfdt versions`) flags components below `audit.minApiVersion` (default 45) and, by default, components more than `audit.apiVersionWarnBehind` = 8 versions behind the org's newest API version: the org max minus nine and older, about three years. That is the same cut as Salesforce Code Analyzer's `AvoidOldSalesforceApiVersions` rule (versions three or more years old). Set `apiVersionWarnBehind` to `0` to turn the relative check off; older `.sfdt/config.json` files written by `sfdt init` carry `0` and keep the old behaviour until changed.
@@ -2155,6 +2199,7 @@ sfdt monitor                     # run all monitoring checks
 sfdt monitor limits --org production
 sfdt monitor all --backup        # checks plus a metadata backup
 sfdt monitor backup --org production
+sfdt monitor backup --org production --commit --push   # and record it as git history
 ```
 
 **Arguments:**
@@ -2169,6 +2214,7 @@ sfdt monitor backup --org production
 |---|---|
 | `--org <alias>` | Target org (defaults to `config.defaultOrg`) |
 | `--backup` | With `all`, also back up the metadata the org lists into the configured backup directory (see **Backup** below for what the result covers) |
+| `--commit`, `--branch <name>`, `--push`, `--notify` | With `backup`: record the backup in git (see **A git history of the org** below) |
 | `--json` | Emit the normalised snapshot as JSON |
 
 `monitor` now runs ~7 checks — in addition to the originals it reports org info, deploy history, deprecated API usage, and flow errors. Pass `--notify` to dispatch the snapshot through the notifier. Beta/license-gated checks degrade to `warn` (never `error`) when the org can't run them. `sfdt monitor schedule` is a thin alias for `sfdt ci init --type monitor`.
@@ -2182,7 +2228,7 @@ Two checks read GA Salesforce CLI commands:
 
 **Backup:** `sfdt monitor backup` (and `sfdt monitor all --backup`) retrieves the components that the org's inventory lists into the folder `<monitoring.backupDir>/<org>-<timestamp>/`. The org is the one named with `--org`, otherwise `defaultOrg`; in the folder name, every character of that name other than an ASCII letter, a digit, `_` or `-` is replaced by `_`. The default `monitoring.backupDir` is `monitoring-backup`.
 
-The inventory is what `sf org list metadata --metadata-type <type>` returns for each type that `sf org list metadata-types` names for the org. A type whose components cannot be listed is left out, with a warning on stderr (`Warning: could not list N metadata type(s) from <org>: ... Inventory may be incomplete.`). The backup's result does not mention such a type, and the backup can still be `ok`.
+The inventory of a backup holds the types the org lists, without their child types (the parent's retrieve brings them), and reports, dashboards, documents and email templates from every folder. The folders themselves (their labels and who may use them) are not in a backup. A type or folder that could not be listed makes the backup partial (`warn`), with the finding `Not in the backup: ...`. A type the org itself cannot list is named at the end of the summary and does not make the backup partial. With `--commit`, `commit.unlistedTypes` names the types that could not be listed or not in full.
 
 Every `sf` call of the backup names the org (`--target-org`), so the backup does not use the Salesforce CLI's default org. `monitoring.backupDir` must be inside the project and outside every package directory of `sfdx-project.json`; any other value is refused before the backup reads the org.
 
@@ -2244,6 +2290,16 @@ A component that the batches did not confirm is not added by this request; it al
 
 `sfdt pull` and `sfdt retrofit` do not make this extra request: a Profile or PermissionSet they retrieve in a batch holds only the access for the components of that batch. Retrieve these types together with the components they describe (for example with a pull group, or `sf project retrieve start --manifest`) when you need them whole in your source tree.
 
+**A git history of the org.** `sfdt monitor backup --commit` also records the backup as a commit on a branch of its own, `sfdt-backup/<org>` (`--branch <name>` names another), and says which components were added, changed and deleted since the last backup on that branch. Run it on a schedule with `sfdt ci init --type backup`.
+
+- The files are below `force-app/main/default/` on that branch, at the same path in every run. A run that finds no change makes no commit. The branch starts without a parent; its file `sfdt-backup.json` names the branch and the org. `sfdt` refuses a branch without that file, a branch that holds the backup of another org, the default branch and a branch that is checked out.
+- Your checkout, index and current branch are not touched, no git hook runs, and the commit is not signed. Without a git identity the author is `sfdt backup`.
+- A component is recorded as deleted only when the org was asked and does not have it. One that could not be listed or retrieved keeps its last recorded version, and so does a Profile or PermissionSet of which only part of the access came back, for example because the Apex classes could not be listed. The run names these components and is `warn`. This also holds for a recorded field or other child that `.forceignore` excludes now, as long as the org has its object: `sfdt` cannot see whether the org still has it. When `.forceignore` excludes one file of a component, that file stays as last recorded.
+- `--push` fetches the branch from `origin` (or the only remote) and pushes it afterwards, never by force. If the remote branch moved meanwhile, the backup is compared with its new state and tried again. A push that fails makes the run fail with exit code 1; the commit stays on the local branch, and the next run with `--push` from the same clone delivers it.
+- `--notify` sends the list of changes to the configured notification channels. It also sends when nothing changed and when the run failed, so silence means that the job did not run. A channel is told about every run only when its `severityThreshold` is `"ok"` (the default is `"warn"`) and its `events` list, if it has one, holds `"snapshot"`. The run names the channels that were left out for this reason, on stderr and in `warnings` with `--json`. A notification that fails is a warning, not a failed run.
+- With `--json`, `result.commit` has the lists `added`, `changed`, `deleted`, `kept` (not confirmed, last version kept), `partial` (recorded for the first time with only part of the access) and `unlistedTypes`, and `branch`, `sha`, `first` and `pushed`. The commit message names at most 50 changed components. A component without a file of its own (a label, a workflow alert) shows as a change of the file that holds it.
+- **Everyone who can read the repository can read the branch, and it holds the configuration of the org.** Use a private repository.
+
 `monitor deprecated-api` downloads each daily API Total Usage event log of the last `monitoring.deprecatedApiLookbackDays` days (default 7: the whole UTC days before today) with `sf api request rest`, counts the calls by `API_VERSION`, and warns only for calls on a retired version (30.0 and below; those calls fail today) or a deprecated one (31.0-40.0; deprecated in Summer '27, calls fail from Summer '28). Each finding names the version and the number of calls. It queries daily logs only (`Interval = 'Daily'`) and falls back to logs of any interval when the org has no daily ones; at most 50 logs are read. It needs read access to EventLogFile and its log files.
 
 What the status means:
@@ -2258,6 +2314,8 @@ The summary always says how much was read ("covering 1 of the last 7 days"), nam
 ### sfdt dependencies
 
 Answer "what references this component / what does this component reference" by querying `MetadataComponentDependency` (Tooling API), shaped via `@sfdt/flow-core`.
+
+Salesforce leaves reports out of this data and returns at most 2,000 rows for each direction. The result says so when a list was cut off.
 
 ```bash
 sfdt dependencies MyApexClass --type apex
@@ -3157,6 +3215,7 @@ sfdt ci init --provider bitbucket --type deploy
 sfdt ci init --provider github --type agent-test --org uat-sandbox \
   --agent Support_Agent --agent-version 3 --spec Support_Agent_Test
 sfdt ci init --provider github --type archive
+sfdt ci init --provider github --type backup --org production
 ```
 
 **Options:**
@@ -3164,7 +3223,7 @@ sfdt ci init --provider github --type archive
 | Option | Description |
 |---|---|
 | `--provider <name>` | CI provider: `github`, `gitlab`, `azure`, or `bitbucket` |
-| `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`), `deploy` (`deploy --smart` on PRs), `release` (approval-gated deploy), `scratch` (scratch-org CI), `agent-test` (the Agentforce agent test gate on PRs) or `archive` (daily `audit archive`, see below) |
+| `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`), `deploy` (`deploy --smart` on PRs), `release` (approval-gated deploy), `scratch` (scratch-org CI), `agent-test` (the Agentforce agent test gate on PRs) `archive` (daily `audit archive`, see below) or `backup` (scheduled `monitor backup --commit --push --notify`, see below) |
 | `--agent <apiName>` | `agent-test` only: the agent to activate before the test |
 | `--agent-version <n>` | `agent-test` only: the agent version to activate (the `vN` of its `BotVersion`). Named explicitly because `sf agent activate --json` without `--version` picks the newest version that is not active, which can be an older one |
 | `--spec <apiName>` | `agent-test` only: the agent test to run (`AiTestingDefinition` or `AiEvaluationDefinition`) |
@@ -3182,12 +3241,12 @@ sfdt ci init --provider github --type archive
   path), `SFDX_USERNAME`, and optionally `SFDX_INSTANCE_URL`. Nothing in these secrets expires on
   its own except the certificate.
 - **`sfdx-url`:** one `SFDX_AUTH_URL` secret (get it with `sf org auth show-sfdx-auth-url`). Still
-  supported, but an auth URL stores a refresh token. If the connected app or external client app
-  that issued it uses Refresh Token Rotation, which Salesforce enforces for new apps that use
-  refresh tokens, the stored token can stop working once it rotates and the pipeline then fails to
-  sign in. `sfdt ci init` prints a warning when it generates an `sfdx-url` pipeline and writes the
-  same warning into the file's header. It warns and does not refuse: whether rotation invalidates
-  a stored auth URL in practice is not yet confirmed.
+  supported, but an auth URL stores a refresh token. If it came from the Salesforce CLI's default
+  app, Salesforce ends the token after 30 days without use, so a pipeline that runs less often
+  stops signing in. If it came from an app with Refresh Token Rotation, which Salesforce enforces
+  for new apps that use refresh tokens, the token works only once, so it cannot be used for a
+  pipeline. `sfdt ci init` prints a warning when it generates an `sfdx-url` pipeline and writes it
+  into the file's header.
 
 **Evidence archive pipelines** (`--type archive`) run `sfdt audit archive --notify --json` every day and
 carry the archive from run to run. Keep the schedule daily. The archive is personal data (see
@@ -3212,6 +3271,21 @@ There is one file per day, so an older artifact can be unpacked into that folder
 days back. A pipeline paused for longer than the artifact is kept loses its history. The templates'
 restore and store commands for GitHub and Bitbucket are tested with stand-ins for `gh` and `curl`; none
 of the four was run on its provider yet. `--runner action` does not offer this type.
+
+**Org backup pipelines** (`--type backup`) run `sfdt monitor backup --commit --push --notify` on the `--cron`
+schedule, so the branch `sfdt-backup/<org>` gets a commit for every run that finds a change (see **A git history
+of the org** under [`sfdt monitor`](#sfdt-monitor)). Everyone who can read the repository can read the
+configuration of the org on that branch; `ci init` prints a warning about it. The job needs to push:
+
+| Provider | Permission for the push | You set by hand | Two runs at once |
+|---|---|---|---|
+| GitHub | `contents: write` for the job token, nothing else | Nothing | Prevented by `concurrency` |
+| GitLab | The job token | **Settings > CI/CD > Job token permissions > Allow Git push requests to the repository** (off by default). The owner of the schedule must be allowed to push | Prevented by `resource_group` |
+| Azure | The build service, through `persistCredentials` | **Contribute** and **Create branch** for `<project> Build Service (<organization>)` in the repository's security settings | Not prevented. The later push compares with the new state of the branch again |
+| Bitbucket | The pipeline's own access | Nothing | Prevented by `concurrency-group` |
+
+A branch rule that covers `sfdt-backup/*` must let the job push. None of the four was run on its provider yet.
+`--runner action` does not offer this type.
 
 **Scratch-org pipelines and External Client App Dev Hubs.** With `--type scratch` the secret
 belongs to the Dev Hub. When the Dev Hub is authorised through an External Client App, scratch org
@@ -3243,7 +3317,7 @@ sfdt ci doctor --no-login --json                 # static checks only
 | Check | What it does | Worst status |
 |---|---|---|
 | CI secret | Finds `SFDX_AUTH_URL` and/or `SFDX_CONSUMER_KEY` + `SFDX_JWT_SECRET_KEY` + `SFDX_USERNAME`; names a missing JWT variable | warn |
-| SFDX auth URL secret | Flags an `SFDX_AUTH_URL` secret: its refresh token can stop working once Refresh Token Rotation rotates it. Warns, never fails | warn |
+| SFDX auth URL secret | Flags an `SFDX_AUTH_URL` secret: its refresh token ends after 30 days without use, or after one use if the app has Refresh Token Rotation on. Warns, never fails | warn |
 | Sign-in | Runs `sf org login sfdx-url` (auth URL through stdin) or `sf org login jwt` (key in a `0600` temp file, `SFDX_INSTANCE_URL` or `https://login.salesforce.com`) exactly as the generated pipelines do, in a throwaway home directory that is removed afterwards (sf telemetry is off for that run, so nothing writes to it later). It does not log out. A secret Salesforce rejects fails, with sf's reason; a sign-in that cannot reach Salesforce (`fetch failed`, DNS or connection errors) is an `error`: the secret was not tested | fail |
 | JWT certificate | With `--cert <file>`: fails when the certificate has expired or does not match `SFDX_JWT_SECRET_KEY`, warns when it expires within 30 days. Skipped without `--cert` | fail |
 | External Client App Dev Hub variables | `SF_SCRATCH_SIGNUP_CONNECTED_APP` and `SF_SCRATCH_SIGNUP_CALLBACK_URL`: warns when only one is set or one is empty | warn |
@@ -3378,6 +3452,7 @@ The deploy covers the whole retrofit commit: compact layouts, list views and eve
 ```bash
 sfdt retrofit --source production --target staging
 sfdt retrofit --source production --target staging --execute
+sfdt retrofit --source production --pull-request
 ```
 
 **Options:**
@@ -3387,15 +3462,31 @@ sfdt retrofit --source production --target staging --execute
 | `--source <alias>` | Org to retrieve metadata from |
 | `--target <alias>` | Org to deploy the retrofit into |
 | `--execute` | Perform a real deploy instead of a validate-only run |
+| `--pull-request` | Deploy nothing: push the retrofit commit on a branch of its own and open a GitHub pull request into the current branch (see below). Not with `--target`, `--execute` or `--no-commit` |
+| `--include-deletions` | Remove the local components the source org does not have, in the retrofit commit. Without it they are only reported |
 | `--json` | Print one JSON envelope on stdout; progress goes to stderr. `result` has `ok`, `retrieved`, `changed`, `committed`, `deployed` (true only after a real deploy), and, when there was something to deploy, `validateOnly`, `releaseMismatch` and `deploy` (the result of [`sfdt deploy --smart --json`](#sfdt-deploy---smart)). A run that fails is an error envelope whose `data` has these fields as far as the run got |
 
 Among other things, the run fails when no metadata type of the source org could be listed (a wrong alias, an expired login), when a batch of the retrieve failed, and when the deploy or validation fails. When only some of the types could be listed, or the Salesforce CLI does not know a type, it goes on with the rest and warns; with `--json` the warning is in `warnings`. A source org that has none of the types, or no differences, is a success.
 
 The component list and the retrieve both name the `--source` org (`--target-org <source>`); the Salesforce CLI's own default org is not used.
 
-The retrieve runs in batches, like `sfdt pull` (see **A batch that fails** there). When batches failed, the line `Retrieved X/N component(s) from <source> (N batch error(s))` is followed by `N batch(es) had errors:` and the reason of each, up to ten. With `--json`, the result has `retrieveErrors`, a list of all the reasons; the key is absent when no batch failed. The run then fails before the commit and the deploy, because a partial retrofit would look complete. What was retrieved stays in the project, uncommitted; undo it with git before the next run. Components left out only because the Salesforce CLI does not know their type are a warning, and the retrofit goes on without them.
+**Local components the source org does not have.** A retrieve never deletes a file, so a component that was deleted in the source org stays in the project. After the retrieve, the retrofit therefore names the local components of its metadata types that the listing of the source org does not hold: `N local component(s) are not in <source>. Each was deleted there, or was never there`. A component that was never deployed to the source org looks the same as one that was deleted there, so the default removes nothing. With `--include-deletions` they are removed with `git rm` (only files that git tracks, inside the package directories) before the commit, so the retrofit commit holds the deletions and the deploy to the target carries them as destructive changes, under the same checks as any `sfdt deploy --smart`. Check the list of a run without the flag first. A component stays, and the list says why, when its folder holds other components (an object with its fields) or when git does not track all its files. With `--json` the list is `notInSource`, each entry with `type`, `name`, `removed` and, when it stays, `kept`; the key is absent when the list is empty.
+
+The absence has to be proven by the listing. Nothing is named for a metadata type that could not be listed, for a type with a folder that could not be listed, for a folder itself, or for a standard field or object, because the org lists the custom ones only. Where the listing of a type is not known to be complete (child types such as validation rules, record types and custom labels, and types with built-in members such as layouts, quick actions, Lightning pages and apps), or where it was empty, a missing component is listed apart as not judged (`notJudged` with `--json`) and is never removed. More than 20 entries of a list are shortened on screen and whole with `--json`. A run with nothing else to retrofit then ends with `No changes in what was retrieved.` and not with `Nothing to retrofit — source matches local source.`
+
+The retrieve runs in batches, like `sfdt pull` (see **A batch that fails** there). When batches failed, the line `Retrieved X/N component(s) from <source> (N batch error(s))` is followed by `N batch(es) had errors:` and the reason of each, up to ten. With `--json`, the result has `retrieveErrors`, a list of all the reasons; the key is absent when no batch failed. The run then fails before the commit and the deploy, because a partial retrofit would look complete. What was retrieved stays in the project, uncommitted; undo it with git before the next run (with `--pull-request` nothing stays in the project). Components left out only because the Salesforce CLI does not know their type are a warning, and the retrofit goes on without them.
 
 The retrofit stops before it retrieves anything when a metadata source path has uncommitted changes, also with `--no-commit`, because the retrieve could overwrite them without a warning. Commit or stash them first. It also stops when git cannot answer, for example outside a git repository.
+
+**A pull request instead of a deploy.** `sfdt retrofit --source <alias> --pull-request` commits what it retrieved on the branch `sfdt-retrofit/<alias>` of `origin` (or of the only remote) and opens a pull request into the branch you are on. It needs the GitHub CLI (`gh`), signed in; in GitHub Actions that is `GH_TOKEN` with `contents: write` and `pull-requests: write`, and the repository setting **Allow GitHub Actions to create and approve pull requests**.
+
+- You stay on your branch, and neither your files nor the Salesforce CLI's source tracking of the project change, also when the run fails: the metadata is retrieved into a temporary checkout of your last commit, which is deleted afterwards. The retrieved files are only on the pushed branch. When a component changed both in your branch and in the org, the pull request has the org's version. No commit or push hook runs, and the commit is not signed.
+- The GitHub repository comes from the address of the remote. When that is not a GitHub address, for example a mirror or an SSH alias, set `GH_REPO` to `owner/name`.
+- The next run replaces the commit on that branch, and the open pull request shows the new state. It stops when the branch holds a commit that `sfdt` did not make, for example one added in the review: merge or close the pull request and delete the branch first.
+- When the org has no differences any more but the pull request of an earlier run is still open, the run changes nothing and warns with its address: close it, or it brings the old changes back when it is merged.
+- It also stops, before it reads the org, when your branch has commits that are not on the remote, or when an open pull request of the retrofit branch goes into another branch.
+- `--include-deletions` works here too: the components are removed on the pull request's branch, and your files stay. Give the flag to every run then: each run that finds changes replaces the commit, and without the flag the new one holds no removals.
+- With `--json`, `result.pullRequest` has `action` (`created`, `updated` or `unchanged`), `url`, `branch`, `base` and `sha`.
 
 The deploy step runs the overwrite guard of `sfdt deploy --smart` against the target org, in the mode
 of `deployment.smart.overwriteGuard` (there is no flag for it here). A validate-only run is never
@@ -3506,7 +3597,7 @@ The dashboard's main pages:
 |---|---|---|
 | **Dashboard** | Summary stat cards: last test run (pass/fail/coverage), preflight status, drift status | `logs/preflight-latest.json`, `logs/drift-latest.json`, `logs/test-results/` |
 | **Test Runs** | Apex test history with coverage colouring; run tests from the UI | `logs/test-results/*.json` |
-| **Preflight** | Per-check pass/warn/fail list; run preflight from the UI | `logs/preflight-latest.json` |
+| **Preflight** | Per-check pass/warn/fail list; run preflight from the UI. The dependency check asks the default org what the first manifest of the Manifests page uses: its Apex, flows, Lightning components, Visualforce and custom fields are followed, and what they use outside the manifest is listed, so you can make sure the target org has it | `logs/preflight-latest.json` |
 | **Drift Detection** | Filterable component table (All / Clean / Drift); run drift check from the UI | `logs/drift-latest.json` |
 | **Compare** | Org comparison results: source-only, target-only, and shared components; XML diff of individual components; export source-only items as `package.xml` | `logs/compare-latest.json` |
 | **Review** | AI-powered code review results for the current branch | `logs/review-latest.json` |
@@ -3542,7 +3633,7 @@ These two commands are often confused. Here is when to use each:
 
 **`sfdt drift`** runs `scripts/new/drift.sh` which performs a deep per-component diff between the local source files and the org's deployed state. It tells you which components have content differences.
 
-**`sfdt compare`** uses `org-inventory.js` to enumerate all metadata *members* in both sides and produces a set difference: which members exist only in source, only in target, or in both. It does not compare file content — it compares presence. Use the Compare dashboard page's XML diff feature for content comparison of specific components.
+**`sfdt compare`** uses `org-inventory.js` to enumerate all metadata *members* in both sides and produces a set difference: which members exist only in source, only in target, or in both. It compares presence; with `--content` (or **Compare content** on the dashboard's Compare page) it also compares the files of the members both sides hold.
 
 ---
 

@@ -1,0 +1,26 @@
+{{backupDoc}}
+trigger: none
+pr: none
+schedules:
+  - cron: '{{cron}}'
+    displayName: SFDT Org Backup
+    branches:
+      include:
+        - main
+    always: true
+pool:
+  vmImage: ubuntu-latest
+steps:
+  - checkout: self
+    persistCredentials: true
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '{{nodeVersion}}'
+  - script: npm install --global @salesforce/cli
+    displayName: Install Salesforce CLI
+  {{authSteps}}
+  - script: npx --yes @sfdt/cli@latest monitor backup --org {{org}} --commit --push --notify
+    displayName: Back up the org
+    env:
+      SLACK_WEBHOOK_URL: $(SLACK_WEBHOOK_URL)
+      TEAMS_WEBHOOK_URL: $(TEAMS_WEBHOOK_URL)

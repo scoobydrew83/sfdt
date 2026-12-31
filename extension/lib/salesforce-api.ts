@@ -4,6 +4,7 @@ import { currentApiVersion, setSessionApiVersion } from './api-version.js';
 import {
   buildUserFacingParts,
   guidanceForErrorCode,
+  guidanceForSignIn,
   guidanceForStatus,
   type CarriesUserFacingParts,
   type SfErrorParts,
@@ -93,7 +94,7 @@ function contextInvalidated(): boolean {
 }
 
 // GUARD(test: extension/test/salesforce-api.test.ts::says RELOAD THE TAB, not "no session", when the context is invalidated): the user would look for a login problem instead of reloading
-function buildNoSessionError(): Error {
+function buildNoSessionError(signIn?: unknown): Error {
   if (contextInvalidated()) {
     return tagError(
       new Error(
@@ -104,7 +105,8 @@ function buildNoSessionError(): Error {
       { sfdtKind: 'no-session' as const, status: 0, contextInvalidated: true },
     );
   }
-  return tagError(new Error('No Salesforce session available'), {
+  const advice = guidanceForSignIn(signIn);
+  return tagError(new Error(withAdvice('No Salesforce session available', advice)), {
     sfdtKind: 'no-session' as const,
     status: 0,
   });
@@ -168,7 +170,16 @@ function pickPrimary(errors: RequestFailure[]): {
   );
 }
 
-function buildRequestError(operation: string, endpoint: string, errors: RequestFailure[]): Error {
+function withAdvice(text: string, advice: string): string {
+  return advice ? `${text}\n${advice}` : text;
+}
+
+function buildRequestError(
+  operation: string,
+  endpoint: string,
+  errors: RequestFailure[],
+  signIn?: unknown,
+): Error {
   const { failure: primary, details } = pickPrimary(errors);
   // GUARD(test: extension/test/api-guards.test.ts::never uses an endpoint as the format string of the console): an endpoint would be read as a format string
   console.error(
@@ -182,6 +193,8 @@ function buildRequestError(operation: string, endpoint: string, errors: RequestF
   const summary = primary.status > 0 ? `HTTP ${primary.status}` : 'network error';
   const headline = `Salesforce ${operation} failed (${summary})${detail ? `: ${detail}` : ''}`;
   const userFacing = buildUserFacingParts(headline, details, primary.status);
+  const signInAdvice = guidanceForSignIn(signIn);
+  if (signInAdvice) userFacing.notes.push(signInAdvice);
   return new SalesforceRestError(
     [userFacing.orgText, ...userFacing.notes].join('\n'),
     primary.status,
@@ -326,8 +339,8 @@ export class SalesforceApiClient {
     );
     if (!resp) throw buildNoSessionError();
     if (!resp.ok) {
-      if (!resp.errors.length) throw buildNoSessionError();
-      throw buildRequestError(operation, endpoint, resp.errors);
+      if (!resp.errors.length) throw buildNoSessionError(resp.signIn);
+      throw buildRequestError(operation, endpoint, resp.errors, resp.signIn);
     }
     return resp.bodyText;
   }
@@ -381,8 +394,8 @@ export class SalesforceApiClient {
     );
     if (!resp) throw buildNoSessionError();
     if (!resp.ok) {
-      if (!resp.errors.length) throw buildNoSessionError();
-      throw buildRequestError(`${method} request`, endpoint, resp.errors);
+      if (!resp.errors.length) throw buildNoSessionError(resp.signIn);
+      throw buildRequestError(`${method} request`, endpoint, resp.errors, resp.signIn);
     }
     if (resp.status === 204) return null;
     return resp.bodyText ? (JSON.parse(resp.bodyText) as T) : null;
@@ -488,7 +501,10 @@ export class SalesforceApiClient {
 
     if (!resp) throw soapError('No Salesforce session available', 0, 'no-session');
     if (!resp.ok) {
-      if (!resp.errors.length) throw soapError('No Salesforce session available', 0, 'no-session');
+      const signInAdvice = guidanceForSignIn(resp.signIn);
+      if (!resp.errors.length) {
+        throw soapError(withAdvice('No Salesforce session available', signInAdvice), 0, 'no-session');
+      }
       // GUARD(test: extension/test/api-guards.test.ts::prefers the fault of the org over a failure of the host): a failure of the host would hide the SOAP fault
       const primary =
         resp.errors.find((e) => extractFaultString(e.errorText)) ??
@@ -501,7 +517,11 @@ export class SalesforceApiClient {
       // GUARD(test: extension/test/api-guards.test.ts::gives the advice for the status when the fault code is unknown): an unknown fault code would give no next step
       const advice =
         (faultCode ? guidanceForErrorCode(faultCode) : '') || guidanceForStatus(primary.status);
-      throw soapError(advice ? `${headline}\n${advice}` : headline, primary.status, 'http-error');
+      throw soapError(
+        withAdvice(withAdvice(headline, advice), signInAdvice),
+        primary.status,
+        'http-error',
+      );
     }
 
     const doc = new DOMParser().parseFromString(resp.bodyText, 'text/xml');

@@ -7,7 +7,8 @@ const STATUS_OPTIONS = [
   { id: 'target-only', label: 'Target only' },
   { id: 'modified',    label: 'Modified' },
   { id: 'identical',   label: 'Identical' },
-  { id: 'both',        label: 'Checking…' },
+  { id: 'both',        label: 'In both' },
+  { id: 'not-compared', label: 'Not compared' },
 ];
 
 const TYPE_GROUPS = [
@@ -30,7 +31,9 @@ const PILL_MAP = {
   'identical':    'pill-match',
   'match':        'pill-match',
   'modified':     'pill-mod',
-  'both':         'pill-mod',
+  'both':         'pill-match',
+  'checking':     'pill-mod',
+  'not-compared': 'pill-conflict',
   'source-only':  'pill-add',
   'target-only':  'pill-rm',
   'conflict':     'pill-conflict',
@@ -40,17 +43,19 @@ const PILL_LABEL = {
   'identical':    'Match',
   'match':        'Match',
   'modified':     'Modified',
-  'both':         'Checking…',
+  'both':         'In both',
+  'checking':     'Checking…',
+  'not-compared': 'Not compared',
   'source-only':  'Added',
   'target-only':  'Removed',
   'conflict':     'Conflict',
 };
 
-function StatusPill({ status }) {
+function StatusPill({ status, reason }) {
   const key = (status ?? '').toLowerCase();
   const cls  = PILL_MAP[key]  ?? 'pill-match';
   const label = PILL_LABEL[key] ?? status ?? '—';
-  return <span className={`status-pill ${cls}`}>{label}</span>;
+  return <span className={`status-pill ${cls}`} title={reason}>{label}</span>;
 }
 
 function NamespacedName({ name, onClick }) {
@@ -97,7 +102,7 @@ export default function CompareTable({ items = [], onSelect, onBuildManifest, st
   const statusMatchFn = useMemo(() => {
     const f = statusFilter;
     if (!f || f === 'all' || f === 'All') return null;
-    if (f === 'Modified')  return (s) => s === 'modified' || s === 'both';
+    if (f === 'Modified')  return (s) => s === 'modified';
     if (f === 'Added')     return (s) => s === 'source-only';
     if (f === 'Removed')   return (s) => s === 'target-only';
     if (f === 'Conflicts') return (s) => s === 'conflict';
@@ -170,7 +175,7 @@ export default function CompareTable({ items = [], onSelect, onBuildManifest, st
             {item.type}
           </span>
         </td>
-        <td><StatusPill status={item.status} /></td>
+        <td><StatusPill status={item.status} reason={item.reason} /></td>
       </tr>
     );
   };

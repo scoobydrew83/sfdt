@@ -3,7 +3,7 @@ import fs from 'fs-extra';
 import ora from 'ora';
 import chalk from 'chalk';
 import { loadConfig } from '../lib/config.js';
-import { fetchInventory } from '../lib/org-inventory.js';
+import { scanOrg, notCoveredMessage } from '../lib/org-inventory.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
 import { assertOwnFile } from '../lib/safe-path.js';
@@ -31,29 +31,19 @@ export function registerScanCommand(program) {
 
         const spinner = jsonMode ? null : ora(`Fetching inventory from ${orgAlias}…`).start();
 
-        let inventory;
+        let output;
         try {
-          inventory = await fetchInventory(orgAlias, config);
+          output = await scanOrg(orgAlias);
           spinner?.succeed(`Inventory fetched from ${orgAlias}`);
         } catch (err) {
           spinner?.fail('Inventory fetch failed');
           throw err;
         }
-
-        const summary = {
-          totalTypes: inventory.size,
-          totalMembers: [...inventory.values()].reduce((n, s) => n + s.size, 0),
-        };
-
-        const output = {
-          timestamp: new Date().toISOString(),
-          org: orgAlias,
-          inventory: Object.fromEntries([...inventory.entries()].map(([k, v]) => [k, [...v]])),
-          summary,
-        };
+        const { summary } = output;
+        const notCovered = notCoveredMessage(output.notCovered, orgAlias);
 
         if (jsonMode) {
-          emitJson(output);
+          emitJson(output, { warnings: notCovered ? [`Not in this inventory: ${notCovered}`] : [] });
           return;
         }
 
@@ -63,14 +53,15 @@ export function registerScanCommand(program) {
 
         if (options.format === 'table') {
           console.log('');
-          for (const [type, members] of [...inventory.entries()].sort()) {
-            console.log(`  ${type.padEnd(40)} ${members.size} members`);
+          for (const [type, members] of Object.entries(output.inventory).sort()) {
+            console.log(`  ${type.padEnd(40)} ${members.length} members`);
           }
           console.log('');
           console.log(chalk.bold(`Total: ${summary.totalTypes} types · ${summary.totalMembers} members`));
         }
 
         console.log(chalk.green(`\nJSON written to ${outPath}`));
+        if (notCovered) console.log(chalk.yellow(`Not in this inventory: ${notCovered}`));
       } catch (err) {
         if (jsonMode) {
           emitJsonError(err);

@@ -114,6 +114,40 @@ suite('preflight.sh coverage gate', () => {
     expect(res.status).toBe(0);
   });
 
+  it('U036: an alias that is not signed in is "org unreachable" by the error name sf gives it', () => {
+    const res = run({ FAKE_WITH_COVERAGE: path.join(FIXTURES, 'apex-run-test-no-org.json') });
+    const skipped = checks(res.stdout).filter((c) => c.startsWith('Apex tests skipped — org unreachable:WARN:target: '));
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]).toContain('No authorization information found for no-such-org');
+    expect(checks(res.stdout).some((c) => c.includes(':FAIL:'))).toBe(false);
+    expect(checks(res.stdout).some((c) => /coverage/i.test(c))).toBe(false);
+  });
+
+  it.each(['NoDefaultEnvError', 'DomainNotFoundError', 'RefreshTokenAuthError'])(
+    'U036: the error name %s is "org unreachable" whatever its text says',
+    (name) => {
+      const envelope = path.join(dir, 'error.json');
+      fs.writeFileSync(envelope, JSON.stringify({ name, message: 'Etwas ist schiefgegangen.', exitCode: 1, status: 1 }));
+      const res = run({ FAKE_WITH_COVERAGE: envelope });
+      expect(checks(res.stdout)).toContain('Apex tests skipped — org unreachable:WARN:target: Etwas ist schiefgegangen.');
+    },
+  );
+
+  it('U036: an error under another name is a failed run, also when its text says "not found"', () => {
+    const envelope = path.join(dir, 'error.json');
+    fs.writeFileSync(envelope, JSON.stringify({ name: 'SomeOtherError', message: 'The class ExampleTest was not found.', exitCode: 1, status: 1 }));
+    const res = run({ FAKE_WITH_COVERAGE: envelope });
+    expect(checks(res.stdout)).toContain('Apex test run failed:FAIL:target: The class ExampleTest was not found.');
+    expect(checks(res.stdout).some((c) => c.startsWith('Apex tests skipped'))).toBe(false);
+    expect(res.status).toBe(1);
+  });
+
+  it('U036: a connection that fails without an error name of its own is a failed run', () => {
+    const res = run({ FAKE_WITH_COVERAGE: path.join(FIXTURES, 'apex-run-test-fetch-failed-real.json') });
+    expect(checks(res.stdout)).toContain('Apex test run failed:FAIL:target: fetch failed');
+    expect(res.status).toBe(1);
+  });
+
   it('U034: output that is not JSON is a recorded failure, not a silent abort', () => {
     const garbage = path.join(dir, 'garbage.txt');
     fs.writeFileSync(garbage, 'this is not json {');

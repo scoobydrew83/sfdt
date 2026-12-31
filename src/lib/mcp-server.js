@@ -51,17 +51,22 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_drift',
-    description: 'Run metadata drift detection between a target Salesforce org and local source directories.',
+    description: 'Run metadata drift detection between a target Salesforce org and local source directories. driftStatus is "clean" only when everything was compared and nothing differs, "drift" when a component differs, and "incomplete" when nothing differs but components were not compared (drift "Not compared", with a reason; notCompared counts them). An org without source tracking is compared by retrieving what the local source holds (comparedBy "content").',
     inputSchema: {
       type: 'object',
       properties: {
-        org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' }
+        org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
+        direction: { type: 'string', enum: ['pull', 'deploy'], description: 'pull (default): what a retrieve from the org would change in the local source. deploy: what a deploy of the local source would change in the org.' }
       }
-    }
+    },
+    examples: [
+      { description: 'What changed in the dev sandbox since the last retrieve', input: { org: 'dev' } },
+      { description: 'What a deploy of the local source would change in production', input: { org: 'prod', direction: 'deploy' } }
+    ]
   },
   {
     name: 'sfdt_compare',
-    description: 'Compare metadata between two orgs, or between local source and an org. Returns compare results.',
+    description: 'Compare metadata between two orgs, or between local source and an org, by name: "both" does not say that the content is the same (contentCompared is false). Returns compare results.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -299,6 +304,7 @@ export const TOOLS = [
         target: { type: 'string', description: 'Org alias to deploy changes TO.' },
         metadata: { type: 'string', pattern: '^\\s*\\w+(\\s*,\\s*\\w+)*\\s*$', description: 'Comma-separated metadata types (defaults to a common admin-changed set).' },
         execute: { type: 'boolean', description: 'Perform a real deploy to the target (default: validate-only).' },
+        includeDeletions: { type: 'boolean', description: 'Remove the local components the source org does not have (deleted there, or never there) in the retrofit commit. Default: they are only reported, as notInSource.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to overwrite local files and commit them, and with execute=true to deploy.' }
       },
       required: ['source', 'target', 'confirmExecution']
@@ -363,7 +369,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_scan',
-    description: 'Fetch the complete metadata inventory of a Salesforce org (all component types and members). Read-only.',
+    description: 'Fetch the metadata inventory of a Salesforce org: every type with its child types, and reports, dashboards, documents and email templates folder by folder. notCovered names what could not be listed. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1394,6 +1400,7 @@ export class SfdtMcpServer {
       case 'sfdt_drift': {
         const cmdArgs = ['drift', '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
+        if (args.direction) cmdArgs.push('--direction', args.direction);
 
         return this.#runJson(name, cmdArgs);
       }
@@ -2031,6 +2038,7 @@ export class SfdtMcpServer {
         const cliArgs = ['retrofit', '--source', args.source, '--target', args.target, '--json'];
         if (args.metadata) cliArgs.push('--metadata', args.metadata);
         if (args.execute) cliArgs.push('--execute');
+        if (args.includeDeletions) cliArgs.push('--include-deletions');
         return this.#runEnvelope(cliArgs);
       }
 

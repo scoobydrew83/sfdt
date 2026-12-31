@@ -27,6 +27,23 @@ describe('LogsPage — drift logs', () => {
     expect(screen.queryByText(/No drift detected/)).toBeNull();
   });
 
+  it('U024: an incomplete drift run lists what was not compared with the reason, not "No drift detected"', async () => {
+    api.logs.mockResolvedValue({
+      logs: [{
+        type: 'drift',
+        timestamp: '2026-12-30T12:00:00.000Z',
+        org: 'prod',
+        exitCode: 0,
+        data: { status: 'incomplete', components: [{ name: 'Sales/', type: 'Report', drift: 'Not compared', reason: 'a folder' }] },
+      }],
+    });
+    render(<LogsPage />);
+    await waitFor(() => expect(screen.getByText('Run History')).toBeInTheDocument());
+    fireEvent.click(screen.getByTitle('Expand details'));
+    expect(screen.getByText('Not compared: a folder')).toBeInTheDocument();
+    expect(screen.queryByText(/No drift detected/)).toBeNull();
+  });
+
   it('a clean drift run says no drift was detected', async () => {
     api.logs.mockResolvedValue({
       logs: [{ type: 'drift', timestamp: '2026-12-18T12:00:00.000Z', org: 'dev', exitCode: 0, data: { status: 'clean', components: [] } }],

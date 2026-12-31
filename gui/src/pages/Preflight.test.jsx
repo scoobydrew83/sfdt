@@ -20,7 +20,7 @@ beforeEach(() => {
   api.preflight.mockResolvedValue({ date: null, status: null, checks: [] });
   api.project.mockResolvedValue({ org: 'dev' });
   api.listManifests.mockResolvedValue({ manifests: [{ relPath: 'manifest/release/package.xml' }] });
-  api.dependenciesPreflight.mockResolvedValue({ status: 'pass', missing: [], warnings: [] });
+  api.dependenciesPreflight.mockResolvedValue({ status: 'pass', missing: [], notes: [] });
 });
 
 describe('PreflightPage', () => {
@@ -72,31 +72,33 @@ describe('PreflightPage', () => {
   it('reports satisfied dependencies when the check passes', async () => {
     api.preflight.mockResolvedValue({ status: 'pass', checks: [{ name: 'X', status: 'pass' }] });
     render(<PreflightPage />);
-    await waitFor(() => expect(screen.getByText(/All dependencies satisfied/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Everything the checked components use is in the manifest/i)).toBeInTheDocument());
     expect(api.dependenciesPreflight).toHaveBeenCalledWith('manifest/release/package.xml', 'dev');
   });
 
-  it('warns when standard-type dependencies are detected', async () => {
+  it('I205: says that the dependencies were not checked, and why', async () => {
     api.preflight.mockResolvedValue({ status: 'pass', checks: [{ name: 'X', status: 'pass' }] });
-    api.dependenciesPreflight.mockResolvedValue({ status: 'warn', missing: [], warnings: [{}, {}] });
+    api.dependenciesPreflight.mockResolvedValue({ status: 'unavailable', missing: [], notes: ['The org refused the query'] });
     render(<PreflightPage />);
-    await waitFor(() => expect(screen.getByText(/Standard type dependencies detected \(2 warnings\)/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Dependencies were not checked')).toBeInTheDocument());
+    expect(screen.getByText('The org refused the query')).toBeInTheDocument();
   });
 
-  it('lists missing dependencies and truncates the overflow', async () => {
+  it('I205: lists components outside the manifest and truncates the overflow', async () => {
     api.preflight.mockResolvedValue({ status: 'pass', checks: [{ name: 'X', status: 'pass' }] });
     api.dependenciesPreflight.mockResolvedValue({
-      status: 'fail',
+      status: 'warn',
       missing: Array.from({ length: 7 }, (_, i) => ({
         name: `Comp${i}`,
         type: 'ApexClass',
         referencedBy: i === 0 ? ['Caller'] : [],
       })),
-      warnings: [],
+      notes: [],
     });
     render(<PreflightPage />);
     await waitFor(() => expect(screen.getByText(/Comp0 \(ApexClass\) — referenced by Caller/i)).toBeInTheDocument());
     expect(screen.getByText(/and 2 more/i)).toBeInTheDocument();
+    expect(screen.getByText(/7 components used by this manifest are not in it. Make sure the target org has them/)).toBeInTheDocument();
   });
 
   it('surfaces a dependency error when no org is configured', async () => {

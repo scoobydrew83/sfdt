@@ -753,12 +753,12 @@ describe('GET /api/dependencies', () => {
     expect(res.body.truncated).toBe(false);
     const call = vi.mocked(execaMock).mock.calls.at(-1);
     const soql = call[1][call[1].indexOf('--query') + 1];
-    expect(soql).toMatch(/LIMIT 5000/);
+    expect(soql).toMatch(/LIMIT 2000/);
   });
 
-  it('sets truncated=true when the record count hits the cap', async () => {
+  it('I203: sets truncated=true when the record count hits the most rows Salesforce returns', async () => {
     const { execa: execaMock } = await import('execa');
-    const records = Array.from({ length: 5000 }, (_, i) => ({
+    const records = Array.from({ length: 2000 }, (_, i) => ({
       MetadataComponentId: `s${i}`, MetadataComponentName: `C${i}`, MetadataComponentType: 'ApexClass',
       RefMetadataComponentId: `r${i}`, RefMetadataComponentName: `H${i}`, RefMetadataComponentType: 'ApexClass',
     }));
@@ -767,7 +767,7 @@ describe('GET /api/dependencies', () => {
     const res = await request(app).get('/api/dependencies?org=trunc');
     expect(res.status).toBe(200);
     expect(res.body.truncated).toBe(true);
-    expect(res.body.limit).toBe(5000);
+    expect(res.body.limit).toBe(2000);
   });
 });
 
@@ -810,71 +810,33 @@ describe('GET /api/dependencies/preflight', () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('pass');
     expect(res.body.missing).toHaveLength(0);
-    expect(res.body.warnings).toHaveLength(0);
+    expect(res.body.notes).toHaveLength(0);
   });
 
-  it('returns fail with missing entries when a custom-type dep is absent from manifest', async () => {
+  it('I205: lists a component the manifest uses and does not hold', async () => {
     const { default: fsMock } = await import('fs-extra');
     const { execa: execaMock } = await import('execa');
-
     fsMock.pathExists.mockResolvedValueOnce(true);
     fsMock.readFile.mockResolvedValueOnce(
       '<Package><types><members>MyClass</members><name>ApexClass</name></types></Package>',
     );
-
-    const sfResponse = JSON.stringify({
-      result: {
-        records: [
-          {
-            MetadataComponentName: 'MyClass',
-            MetadataComponentType: 'ApexClass',
-            RefMetadataComponentName: 'MissingCustomClass',
-            RefMetadataComponentType: 'ApexClass',
-          },
-        ],
-      },
-    });
-    vi.mocked(execaMock).mockResolvedValueOnce({ exitCode: 0, stdout: sfResponse, stderr: '' });
-
-    const res = await request(app).get(`/api/dependencies/preflight?manifest=manifest/release/pkg.xml&org=dev`);
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe('fail');
-    expect(res.body.missing.length).toBeGreaterThan(0);
-    expect(res.body.missing[0].name).toBe('MissingCustomClass');
-    expect(Array.isArray(res.body.missing[0].referencedBy)).toBe(true);
-  });
-
-  it('returns warn when only standard-type deps are missing from manifest', async () => {
-    const { default: fsMock } = await import('fs-extra');
-    const { execa: execaMock } = await import('execa');
-
-    fsMock.pathExists.mockResolvedValueOnce(true);
-    fsMock.readFile.mockResolvedValueOnce(
-      '<Package><types><members>MyClass</members><name>ApexClass</name></types></Package>',
-    );
-
-    const sfResponse = JSON.stringify({
-      result: {
-        records: [
-          {
-            MetadataComponentName: 'MyClass',
-            MetadataComponentType: 'ApexClass',
-            RefMetadataComponentName: 'Account',
-            RefMetadataComponentType: 'StandardEntity',
-          },
-        ],
-      },
-    });
-    vi.mocked(execaMock).mockResolvedValueOnce({ exitCode: 0, stdout: sfResponse, stderr: '' });
+    const answer = (records) => ({ exitCode: 0, stdout: JSON.stringify({ result: { records } }), stderr: '' });
+    vi.mocked(execaMock)
+      .mockResolvedValueOnce(answer([{ Id: '01p1', Name: 'MyClass' }]))
+      .mockResolvedValueOnce(answer([{
+        MetadataComponentId: '01p1',
+        RefMetadataComponentId: '01p2',
+        RefMetadataComponentName: 'OtherClass',
+        RefMetadataComponentType: 'ApexClass',
+      }]));
 
     const res = await request(app).get(`/api/dependencies/preflight?manifest=manifest/release/pkg.xml&org=dev`);
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('warn');
-    expect(res.body.missing).toHaveLength(0);
-    expect(res.body.warnings.length).toBeGreaterThan(0);
+    expect(res.body.missing).toEqual([{ name: 'OtherClass', type: 'ApexClass', referencedBy: ['MyClass'] }]);
   });
 
-  it('degrades to warn (200) when MetadataComponentDependency is not queryable, not a 500', async () => {
+  it('I205: says that it could not check when MetadataComponentDependency is not queryable, not a 500', async () => {
     const { default: fsMock } = await import('fs-extra');
     const { execa: execaMock } = await import('execa');
 
@@ -888,10 +850,9 @@ describe('GET /api/dependencies/preflight', () => {
 
     const res = await request(app).get(`/api/dependencies/preflight?manifest=manifest/release/pkg.xml&org=dev`);
     expect(res.status).toBe(200);
-    expect(res.body.status).toBe('warn');
+    expect(res.body.status).toBe('unavailable');
     expect(res.body.missing).toHaveLength(0);
-    expect(res.body.warnings[0].name).toBe('DEPENDENCY_API_UNAVAILABLE');
-    expect(res.body.warnings[0].referencedBy[0]).toMatch(/unavailable in this org/i);
+    expect(res.body.notes[0]).toMatch(/could not be checked: .*is unknown/);
   });
 });
 

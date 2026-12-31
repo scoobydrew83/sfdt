@@ -72,34 +72,6 @@ export function findFileForMember(files, member) {
   });
 }
 
-export async function batchRetrieveTypeMembers(orgAlias, type, members, tmpDir) {
-  if (!orgAlias || !members.length) return new Map();
-  const outputDir = path.join(
-    tmpDir,
-    `${orgAlias.replace(/[^a-z0-9]/gi, '_')}_${type.replace(/[^a-z0-9]/gi, '_')}`
-  );
-  const metadataArgs = members.flatMap((m) => ['--metadata', `${type}:${m}`]);
-  try {
-    await execa('sf', [
-      'project', 'retrieve', 'start',
-      ...metadataArgs,
-      '--target-org', orgAlias,
-      '--output-dir', outputDir,
-      '--json',
-    ]);
-    const { glob } = await import('glob');
-    const files = await glob('**/*.xml', { cwd: outputDir, absolute: true });
-    const result = new Map();
-    for (const member of members) {
-      const file = findFileForMember(files, member);
-      if (file) result.set(member, await fs.readFile(file, 'utf8'));
-    }
-    return result;
-  } catch {
-    return new Map();
-  }
-}
-
 export async function readLocalComponentXml(config, _type, member) {
   if (member.includes('..') || member.includes('/')) return null;
   const { glob } = await import('glob');

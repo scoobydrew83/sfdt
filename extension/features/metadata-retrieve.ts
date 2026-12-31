@@ -24,6 +24,7 @@ import { glyph, setTone, toolbar } from '../lib/ui-controls.js';
 import { currentApiVersion, onApiVersionChange } from '../lib/api-version.js';
 import { copyToClipboard } from '../ui/clipboard.js';
 import { triggerDownload, triggerDownloadBlob } from '../lib/download.js';
+import { confirmDialog } from '../ui/confirm-dialog.js';
 
 interface MetadataObject {
   xmlName: string;
@@ -70,6 +71,14 @@ interface DestructivePair {
 const DESTRUCTIVE_DOCS_URL = 'https://sfdt.dev/cli/dashboard#manifest-builder';
 
 const SELECTION_STORE_PREFIX = 'sfdt-manifest-selections:';
+
+const ORG_KIND_SOQL = 'SELECT Name, IsSandbox FROM Organization LIMIT 1';
+
+interface OrgKind {
+  production: boolean;
+  readable: boolean;
+  name: string;
+}
 
 function defaultBridgeFactory(): () => Promise<ManifestBridge> {
   return async () => {
@@ -148,15 +157,86 @@ export function createMetadataRetrieveFeature(options: {
 
   const deployOptions = {
     allowMissingFiles: false,
-    checkOnly: false,
+    checkOnly: true,
     ignoreWarnings: false,
     purgeOnDelete: false,
     singlePackage: true,
     performRetrieve: true,
     rollbackOnError: true,
-    testLevel: 'NoTestRun',
+    testLevel: 'RunLocalTests',
     runTests: '',
   };
+  type DeployOptions = typeof deployOptions;
+  const pickedByUser = { checkOnly: false, testLevel: false };
+  let deployStarting = false;
+  let syncDeployControls: (kind: OrgKind) => void = () => {};
+
+  async function readOrgKind(): Promise<OrgKind> {
+    try {
+      const res = await api.query<{ Name?: unknown; IsSandbox?: unknown }>(ORG_KIND_SOQL);
+      const row = res.records[0];
+      const name = typeof row?.Name === 'string' ? row.Name.trim() : '';
+      if (row?.IsSandbox === true) return { production: false, readable: true, name };
+      return { production: true, readable: row?.IsSandbox === false, name };
+    } catch {
+      return { production: true, readable: false, name: '' };
+    }
+  }
+
+  function applyOrgDefaults(kind: OrgKind): void {
+    if (!pickedByUser.checkOnly) deployOptions.checkOnly = kind.production;
+    if (!pickedByUser.testLevel) deployOptions.testLevel = kind.production ? 'RunLocalTests' : 'NoTestRun';
+    syncDeployControls(kind);
+  }
+
+  async function confirmProductionDeploy(kind: OrgKind, picked: DeployOptions): Promise<boolean> {
+    const word = kind.name || 'production';
+    const what = kind.readable
+      ? `${kind.name ? `"${kind.name}"` : 'This org'} is not a sandbox.`
+      : 'Whether this org is a sandbox could not be read, so it counts as production.';
+    return confirmDialog({
+      title: 'Deploy to a production org?',
+      message: `${what} This deploy changes the org; it is not a validation. Type ${word} to go on.`,
+      details: [`Test level: ${picked.testLevel}`, `Rollback on error: ${picked.rollbackOnError ? 'yes' : 'no'}`],
+      confirmLabel: 'Deploy',
+      confirmIcon: 'rocket',
+      requireTyped: word,
+      doc,
+    });
+  }
+
+  function readZip(file: File): Promise<Uint8Array | null> {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        resolve(e.target?.result ? new Uint8Array(e.target.result as ArrayBuffer) : null);
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  async function startDeploy(file: File): Promise<void> {
+    if (deployStarting || isWorking) return;
+    deployStarting = true;
+    const picked: DeployOptions = { ...deployOptions };
+    const zip = readZip(file);
+    try {
+      const kind = await readOrgKind();
+      if (kind.production && !picked.checkOnly && !(await confirmProductionDeploy(kind, picked))) {
+        addLog('info', 'Deploy cancelled. Nothing was sent to the org.');
+        return;
+      }
+      const bytes = await zip;
+      if (!bytes) {
+        addLog('error', 'The ZIP file could not be read.');
+        return;
+      }
+      await runDeploy(bytes, picked);
+    } finally {
+      deployStarting = false;
+    }
+  }
 
   let isWorking = false;
   const logMessages: { level: 'info' | 'working' | 'error' | 'success'; text: string }[] = [];
@@ -814,7 +894,7 @@ export function createMetadataRetrieveFeature(options: {
     }
   }
 
-  async function runDeploy(zipBytes: Uint8Array): Promise<void> {
+  async function runDeploy(zipBytes: Uint8Array, picked: DeployOptions): Promise<void> {
     if (isWorking) return;
     isWorking = true;
     updateSpinner();
@@ -831,16 +911,16 @@ export function createMetadataRetrieveFeature(options: {
 
       addLog('working', 'Initiating SOAP deploy request...');
       const reqOpts: any = {
-        allowMissingFiles: deployOptions.allowMissingFiles,
-        checkOnly: deployOptions.checkOnly,
-        ignoreWarnings: deployOptions.ignoreWarnings,
-        purgeOnDelete: deployOptions.purgeOnDelete,
-        singlePackage: deployOptions.singlePackage,
-        rollbackOnError: deployOptions.rollbackOnError,
-        testLevel: deployOptions.testLevel,
+        allowMissingFiles: picked.allowMissingFiles,
+        checkOnly: picked.checkOnly,
+        ignoreWarnings: picked.ignoreWarnings,
+        purgeOnDelete: picked.purgeOnDelete,
+        singlePackage: picked.singlePackage,
+        rollbackOnError: picked.rollbackOnError,
+        testLevel: picked.testLevel,
       };
-      if (deployOptions.testLevel === 'RunSpecifiedTests' && deployOptions.runTests) {
-        reqOpts.runTests = deployOptions.runTests.split(',').map(s => s.trim()).filter(Boolean);
+      if (picked.testLevel === 'RunSpecifiedTests' && picked.runTests) {
+        reqOpts.runTests = picked.runTests.split(',').map(s => s.trim()).filter(Boolean);
       }
 
       // GUARD(test: extension/test/metadata-retrieve.test.ts::deploys a ZIP with specified tests and reports success): a timed-out deploy would not be reported as possibly done
@@ -1309,6 +1389,12 @@ export function createMetadataRetrieveFeature(options: {
     deployForm.style.cssText = 'display: flex; flex-direction: column; gap: 12px; max-width: 500px;';
     dPanel.appendChild(deployForm);
 
+    const orgKindNotice = doc.createElement('div');
+    orgKindNotice.classList.add('sfdt-callout', 'sfdt-warn');
+    orgKindNotice.setAttribute('role', 'status');
+    orgKindNotice.style.display = 'none';
+    deployForm.appendChild(orgKindNotice);
+
     const fileRow = doc.createElement('div');
     fileRow.classList.add('sfdt-stack', 'sfdt-tight');
     const fileLabel = doc.createElement('label');
@@ -1335,14 +1421,17 @@ export function createMetadataRetrieveFeature(options: {
       { key: 'allowMissingFiles', label: 'Allow Missing Files' },
     ] as const;
 
+    let checkOnlyBox: HTMLInputElement | null = null;
     optsList.forEach(opt => {
       const label = doc.createElement('label');
       label.style.cssText = 'display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; color: var(--sfdt-color-text);';
       const chk = doc.createElement('input');
       chk.type = 'checkbox';
       chk.checked = !!(deployOptions as any)[opt.key];
+      if (opt.key === 'checkOnly') checkOnlyBox = chk;
       chk.addEventListener('change', () => {
         (deployOptions as any)[opt.key] = chk.checked;
+        if (opt.key === 'checkOnly') pickedByUser.checkOnly = true;
       });
       label.appendChild(chk);
       label.appendChild(doc.createTextNode(opt.label));
@@ -1385,8 +1474,23 @@ export function createMetadataRetrieveFeature(options: {
 
     testLevelSelect.addEventListener('change', () => {
       deployOptions.testLevel = testLevelSelect.value;
+      pickedByUser.testLevel = true;
       runTestsRow.style.display = testLevelSelect.value === 'RunSpecifiedTests' ? 'flex' : 'none';
     });
+    runTestsRow.style.display = deployOptions.testLevel === 'RunSpecifiedTests' ? 'flex' : 'none';
+    runTestsInput.value = deployOptions.runTests;
+
+    syncDeployControls = (kind) => {
+      if (checkOnlyBox) checkOnlyBox.checked = deployOptions.checkOnly;
+      testLevelSelect.value = deployOptions.testLevel;
+      orgKindNotice.style.display = kind.production ? '' : 'none';
+      orgKindNotice.textContent = !kind.production
+        ? ''
+        : kind.readable
+          ? 'This org is not a sandbox. Check Only and RunLocalTests are the defaults here, and a deploy that changes the org asks for the name of the org.'
+          : 'Whether this org is a sandbox could not be read, so it counts as production. Check Only and RunLocalTests are the defaults, and a deploy that changes the org asks for a typed confirmation.';
+    };
+    void readOrgKind().then(applyOrgDefaults);
 
     const deployBtn = doc.createElement('button');
     deployBtn.textContent = 'Deploy ZIP';
@@ -1397,15 +1501,7 @@ export function createMetadataRetrieveFeature(options: {
         showToast('Please select a metadata ZIP file first.', { doc, kind: 'warning' });
         return;
       }
-      const file = fileInput.files[0]!;
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        if (e.target?.result) {
-          const bytes = new Uint8Array(e.target.result as ArrayBuffer);
-          void runDeploy(bytes);
-        }
-      };
-      reader.readAsArrayBuffer(file);
+      void startDeploy(fileInput.files[0]!);
     });
     deployForm.appendChild(deployBtn);
 

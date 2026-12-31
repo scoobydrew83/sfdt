@@ -73,6 +73,21 @@ export function guidanceForErrorCode(errorCode: string): string {
   return CODE_GUIDANCE[errorCode.trim().toUpperCase()] ?? '';
 }
 
+export const SIGN_IN_SETTING = 'Sign-in for orgs that refuse the browser session';
+
+const SIGN_IN_GUIDANCE: Readonly<Record<string, string>> = {
+  'not-set-up':
+    `If you are logged in to this org and this keeps happening, the org probably lets only approved apps use the API (API Access Control), so it refuses the browser session. Open the extension options and set up "${SIGN_IN_SETTING}".`,
+  'signed-out':
+    `Salesforce does not accept the browser session for this org, and the extension is not signed in to it. Open the extension options and click Sign in under "${SIGN_IN_SETTING}".`,
+  ended:
+    `The sign-in of the extension for this org has ended and could not be renewed. Open the extension options and sign in again under "${SIGN_IN_SETTING}".`,
+};
+
+export function guidanceForSignIn(hint: unknown): string {
+  return typeof hint === 'string' && Object.hasOwn(SIGN_IN_GUIDANCE, hint) ? SIGN_IN_GUIDANCE[hint]! : '';
+}
+
 export function guidanceForStatus(status: number): string {
   return STATUS_GUIDANCE[status] ?? '';
 }

@@ -25,6 +25,7 @@ export default function PullPage() {
   const [lines, setLines]                 = useState([]);
   const [progress, setProgress]           = useState(null);
   const [result, setResult]               = useState(null);
+  const [cancelled, setCancelled]         = useState(false);
   const [groups, setGroups]               = useState([]);
   const [selectedGroup, setSelectedGroup] = useState(null);
 
@@ -58,6 +59,7 @@ export default function PullPage() {
 
   const run = () => {
     setStatus('running');
+    setCancelled(false);
     setLines([]);
     setProgress(null);
     setResult(null);
@@ -99,6 +101,7 @@ export default function PullPage() {
     setStatus('idle');
     setProgress(null);
     setResult(null);
+    setCancelled(true);
   };
 
   const modeLabel  = getModeLabel(mode, groups, selectedGroup);
@@ -172,6 +175,12 @@ export default function PullPage() {
               <option key={g.key} value={g.key}>{g.description}</option>
             ))}
           </select>
+        </div>
+      )}
+
+      {isIdle && cancelled && (
+        <div className="alert alert-warning" role="status" style={{ marginTop: 16 }}>
+          <span>Cancelled. A retrieve that had already started may still finish and change local files.</span>
         </div>
       )}
 

@@ -14,6 +14,11 @@ These four tools read or change an org from the browser. They share a describe c
   it the older SOAP path with its own small XML writer is used. Retrieve and deploy always use SOAP. Filtering managed
   packages exists on the SOAP path only. Selections are stored for each host. A member list that SOAP reports as empty is
   complete, because SOAP errors are thrown.
+- **Deploy to production:** the deploy reads `Organization.IsSandbox` when its window opens and again when Deploy is clicked. An org
+  that is not a sandbox, or that does not say, counts as production. There Check Only starts on and the test level starts at
+  `RunLocalTests`, and a deploy that is not a validation needs the name of the org typed (the word `production` when the name
+  cannot be read). An option the user picked is never changed, and the deploy uses the options as they were at the click. A sandbox
+  or scratch org keeps `NoTestRun` and no Check Only.
 - **The destructive warning is a callout, not an error console.** The console is for text of the org.
 - **Schema browser:** describes come from the shared cache and are mapped in `lib/schema-viewmodel.ts`. The object list is
   computed once for each describe. The selection of fields survives closing the view. There are two icons only, custom and

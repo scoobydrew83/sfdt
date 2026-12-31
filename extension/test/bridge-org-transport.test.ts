@@ -438,7 +438,7 @@ describe('org-bound requests — through the features, with the real bridge clie
     expect(failures).toEqual([]);
   });
 
-  it('U151: Flow Builder → Rollback', async () => {
+  it('U151: Flow Builder → Deactivate', async () => {
     const failures: string[] = [];
     for (const { label, transport, scenario } of scenarios()) {
       document.body.replaceChildren();
@@ -449,7 +449,7 @@ describe('org-bound requests — through the features, with the real bridge clie
         bridgeFactory: async () => createBridgeClient({ ...emulator.options, preferredTransport: transport }),
       });
       await feature.onActivate?.();
-      buttonsNamed(/^Rollback$/)[0]!.click();
+      buttonsNamed(/^Deactivate$/)[0]!.click();
       await settle();
       failures.push(...checkScenario(label, scenario, emulator, 'rollback'));
     }
