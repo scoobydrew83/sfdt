@@ -795,6 +795,92 @@ describe('a sign-out while a flow runs', () => {
   });
 });
 
+describe('a token that is replaced or cannot be kept', () => {
+  it('U136: a new sign-in over an existing one revokes the token it replaces', async () => {
+    const { w, oauth } = await signedIn();
+    expect(await oauth.signIn(HOST)).toMatchObject({ ok: true });
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_TWO);
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+  });
+
+  it('U147: a renewal revokes the token it replaces, which a 401 does not prove to be dead', async () => {
+    const { w, oauth } = await signedIn();
+    expect((await oauth.renew((await oauth.tokenFor(HOST))!))?.accessToken).toBe(TOKEN_TWO);
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+  });
+
+  it.each([
+    ['Salesforce answers 400', (w: World) => void (w.revokeStatus = 400)],
+    [
+      'the network fails',
+      (w: World) => {
+        const original = w.deps.fetchImpl as unknown as (input: string, init?: RequestInit) => Promise<Response>;
+        w.deps.fetchImpl = (async (input: string, init?: RequestInit) => {
+          if (input.endsWith('/services/oauth2/revoke')) throw new Error('offline');
+          return original(input, init);
+        }) as unknown as typeof fetch;
+      },
+    ],
+  ])('U136: the new sign-in stands when the revoke of the replaced token fails because %s', async (_why, breakIt) => {
+    const { w, oauth } = await signedIn();
+    breakIt(w);
+    expect(await oauth.signIn(HOST)).toEqual({ ok: true, host: HOST, username: 'admin@example.com', userId: USER_ID });
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_TWO);
+  });
+
+  it('U136: a sign-in that gets the token it already holds does not revoke it', async () => {
+    const w = world();
+    w.tokenAnswers = [{ body: tokenBody(TOKEN_ONE) }, { body: tokenBody(TOKEN_ONE) }];
+    const { oauth } = await signedIn(w);
+    expect(await oauth.signIn(HOST)).toMatchObject({ ok: true });
+    expect(revoked(w)).toEqual([]);
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_ONE);
+  });
+
+  it('U136: the first sign-in for an org revokes nothing', async () => {
+    const { w } = await signedIn();
+    expect(revoked(w)).toEqual([]);
+  });
+
+  it('U147: a token that cannot be stored is revoked, and the sign-in says that it failed', async () => {
+    const w = world();
+    const oauth = createOauth(w.deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    w.session.set = async () => {
+      throw new Error('QUOTA_BYTES quota exceeded');
+    };
+    const reply = await oauth.signIn(HOST);
+    expect(reply).toEqual({ ok: false, error: expect.stringMatching(/QUOTA_BYTES/) });
+    expect(JSON.stringify(reply)).not.toContain('TOKEN-');
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+    expect(w.session.data).toEqual({});
+  });
+
+  it('U147: a renewed token that cannot be stored is revoked', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    w.session.set = async () => {
+      throw new Error('QUOTA_BYTES quota exceeded');
+    };
+    expect(await oauth.renew(old)).toBeNull();
+    expect(revoked(w)).toEqual([TOKEN_TWO]);
+    expect(w.session.data).toEqual({});
+  });
+
+  it('U147: a sign-out while the renewed token is being stored still revokes the token that the renewal replaced', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    const store = heldStore(w);
+    const renewal = oauth.renew(old);
+    await store.reached;
+    await oauth.signOut(HOST);
+    store.release();
+    expect(await renewal).toBeNull();
+    expect(revoked(w)).toEqual(expect.arrayContaining([TOKEN_ONE, TOKEN_TWO]));
+    expect(w.session.data).toEqual({});
+  });
+});
+
 describe('renewing an expired token', () => {
   it('U147: renews with a flow without interaction and keeps the same user', async () => {
     const { w, oauth } = await signedIn();

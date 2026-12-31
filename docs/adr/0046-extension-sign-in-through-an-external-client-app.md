@@ -78,6 +78,9 @@ Facts this decision rests on. They were tried on a scratch org with API 68.0, ex
   and the error says to sign in again.
 - Sign out revokes the token at Salesforce and removes it here. It is removed here also when the revoke call fails, and the page
   then says that the revoke failed. Removing an app, or giving an org another consumer key, signs out first.
+- A sign-in or a renewal that stores a token over another one then revokes the one it replaced. That revoke is tried once and
+  never fails the sign-in. Salesforce Help ("Revoke OAuth Tokens") says that revoking an access token ends that token only; this
+  was not tried live. A token that cannot be stored is revoked, and the sign-in fails.
 - Sign out, Remove and another consumer key cancel a sign-in or a renewal that is running for the host. The worker counts these
   endings for each host in memory. A flow notes the count when it is asked for and compares it once before it exchanges the code,
   once in the same step in which it stores the token, and once after the store. A flow that was cancelled stores nothing, gives a

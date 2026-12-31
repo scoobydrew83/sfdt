@@ -13,7 +13,8 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
   refresh token). The browser session stays first; the token is used only when Salesforce refuses the session or
   the browser has none, for REST, Tooling, SOAP and the event stream alike, so the deploy and the retrieve in the
   browser work in such an org too. The token is kept in the memory of the browser and in the background worker only.
-  An expired token is renewed once without a window; **Sign out** revokes it at Salesforce. **Sign out**, **Remove**
+  An expired token is renewed once without a window; **Sign out** revokes it at Salesforce, and a new sign-in or a
+  renewal revokes the token it replaces. **Sign out**, **Remove**
   and another consumer key also cancel a sign-in or a renewal that is still running. A request that
   Salesforce answered is never sent a second time. Off until you add an app. The setup steps are in the README.
   **New permission: `identity`**, used for this sign-in only.

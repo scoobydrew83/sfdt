@@ -329,10 +329,17 @@ export function createOauth(deps: OauthDeps): Oauth {
       throw new FlowError('The renewal came back for another user or org.');
     }
     token.username = await readUsername(app.host, token.accessToken, token.userId);
+    const replaced = await tokenFor(app.host);
     // GUARD(test: extension/test/sf-oauth.test.ts::U136: a token that came back before the sign-out is revoked and not stored): an await between this check and the store lets a sign-out slip in, and its token stays
     let cancelled = ended();
     if (!cancelled) {
-      await deps.session.set({ [`${TOKEN_KEY_PREFIX}${app.host}`]: token });
+      try {
+        await deps.session.set({ [`${TOKEN_KEY_PREFIX}${app.host}`]: token });
+      } catch (err) {
+        await revoke(app.host, token.accessToken);
+        throw err;
+      }
+      if (replaced && replaced.accessToken !== token.accessToken) await revoke(app.host, replaced.accessToken);
       cancelled = ended();
     }
     if (cancelled) {
