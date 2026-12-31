@@ -435,6 +435,13 @@ describe('feature lifecycle', () => {
       document.body.appendChild(el);
     }
 
+    function addRecordHeader(): void {
+      const el = document.createElement('div');
+      el.className = 'entityNameTitle';
+      el.textContent = 'Account';
+      document.body.appendChild(el);
+    }
+
     async function start(url: string = RECORD): Promise<ReturnType<typeof createShowApiNamesFeature>> {
       setUrl(url);
       await enableDisplaySetting();
@@ -493,6 +500,29 @@ describe('feature lifecycle', () => {
       await vi.advanceTimersByTimeAsync(56_000);
       expect(said.filter((text) => NOTICE.test(text))).toHaveLength(1);
       expect(document.querySelectorAll('.sfdt-api-name')).toHaveLength(0);
+    });
+
+    it('U138: a page with the record header and no field label gives no notice', async () => {
+      addRecordHeader();
+      addUnknownMarkup();
+      const feature = await start();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(document.querySelector('.entityNameTitle .sfdt-api-name')?.textContent).toContain('(Account)');
+      expect(document.querySelectorAll('.test-id__field-label-container')).toHaveLength(0);
+      expect(said.filter((text) => NOTICE.test(text))).toEqual([]);
+      await feature.onActivate?.();
+      expect(document.querySelector('.sfdt-view-overlay .sfdt-callout')).toBeNull();
+    });
+
+    it('U138: a page with field labels and no record header gives no notice', async () => {
+      addFieldLabel('Account Name');
+      addUnknownMarkup();
+      const feature = await start();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(document.querySelectorAll('.entityNameTitle')).toHaveLength(0);
+      expect(said.filter((text) => NOTICE.test(text))).toEqual([]);
+      await feature.onActivate?.();
+      expect(document.querySelector('.sfdt-view-overlay .sfdt-callout')).toBeNull();
     });
 
     it('U138: gives no alarm while the page still changes, and none when the labels arrive late', async () => {

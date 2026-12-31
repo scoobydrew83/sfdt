@@ -289,6 +289,19 @@ describe('a request is never sent twice', () => {
     },
   );
 
+  it.each(
+    answers.filter(([what]) => ['a 400 of the org', 'a 500', 'no answer at all'].includes(what)),
+  )('U147: one host refuses the session and the other gives %s: the token does not send the call', async (_what, other) => {
+    const w = world();
+    w.answer = (call) => (call.url.startsWith(API) ? { status: 401, body: REFUSED_REST } : other);
+    const resp = await w.run({ method: 'POST', body: '{"Name":"x"}' });
+    expect(resp.ok).toBe(false);
+    expect(new Set(withSession(w).map((c) => new URL(c.url).origin))).toEqual(new Set([API, LIGHTNING]));
+    expect(withToken(w)).toEqual([]);
+    expect(w.launch).not.toHaveBeenCalled();
+    expect(w.session.data).not.toHaveProperty(`sfdtRefusedSession_${HOST}`);
+  });
+
   it('U147: a mutating call that the refused session never ran is sent once with the token', async () => {
     const w = world();
     const resp = await w.run({ method: 'POST', body: '{"Name":"x"}' });
@@ -372,6 +385,24 @@ describe('what the page is told when the session is refused', () => {
     w.cookies = {};
     expect(await w.run()).toEqual({ ok: false, errors: [], signIn: 'signed-out' });
   });
+
+  it.each([
+    ['a 404 of the org', { status: 404, body: JSON.stringify([{ message: 'no', errorCode: 'NOT_FOUND' }]) }],
+    ['a 400 of the org', { status: 400, body: JSON.stringify([{ message: 'bad', errorCode: 'MALFORMED_QUERY' }]) }],
+    ['a 500', { status: 500, body: 'Internal Server Error' }],
+    ['a 401 that names no refused session', { status: 401, body: 'unauthorized' }],
+    ['no answer at all', new Error('Failed to fetch')],
+  ] as Array<[string, Answer]>)(
+    'U136: with an app but no sign-in, %s carries no hint to sign in',
+    async (_what, answer) => {
+      const w = world({ app: true, token: false });
+      w.answer = () => answer;
+      const resp = await w.run();
+      expect(resp.ok).toBe(false);
+      expect(withSession(w).length).toBeGreaterThan(0);
+      expect(resp).not.toHaveProperty('signIn');
+    },
+  );
 
   it('U136: an error of another kind carries no hint', async () => {
     const w = world({ app: false, token: false });
