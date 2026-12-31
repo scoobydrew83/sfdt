@@ -137,6 +137,18 @@ function world(options: { app?: boolean; token?: boolean } = {}): World {
   return w;
 }
 
+function before(w: World, bearer: string, act: () => Promise<unknown>): void {
+  const answer = w.fetchImpl as unknown as (input: string, init?: RequestInit) => Promise<Response>;
+  let acted = false;
+  w.fetchImpl = (async (input: string, init: RequestInit = {}) => {
+    if (!acted && ((init.headers ?? {}) as Record<string, string>).Authorization === `Bearer ${bearer}`) {
+      acted = true;
+      await act();
+    }
+    return answer(input, init);
+  }) as unknown as typeof fetch;
+}
+
 const withToken = (w: World) => w.calls.filter((c) => c.bearer === TOKEN || c.bearer === RENEWED);
 const withSession = (w: World) => w.calls.filter((c) => c.bearer === SID || c.bearer === NEW_SID);
 
@@ -367,6 +379,46 @@ describe('an expired token', () => {
   });
 });
 
+describe('a sign-in that ends while a request is on its way', () => {
+  it('U147: Sign out while the session is tried: the token that was read before it is not sent', async () => {
+    const w = world();
+    let reply: unknown = null;
+    before(w, SID, async () => {
+      reply = await w.oauth.signOut(HOST);
+    });
+    const resp = await w.run({ method: 'POST', body: '{"Name":"x"}' });
+    expect(reply).toMatchObject({ ok: true, wasSignedIn: true });
+    expect(resp).toMatchObject({ ok: false, signIn: 'signed-out' });
+    expect(withSession(w).length).toBeGreaterThan(0);
+    expect(withToken(w)).toEqual([]);
+  });
+
+  it('U147: a renewal while the session is tried: the call goes out with the new token', async () => {
+    const w = world();
+    before(w, SID, () => w.oauth.renew(storedToken()));
+    expect(await w.run({ method: 'POST', body: '{"Name":"x"}' })).toMatchObject({ ok: true });
+    expect(withToken(w).map((c) => c.bearer)).toEqual([RENEWED]);
+  });
+
+  it('U147: Sign out while the token is read for sending: nothing is sent with it', async () => {
+    const w = world();
+    w.cookies = {};
+    const read = w.session.get;
+    let reads = 0;
+    let signOut: Promise<unknown> | null = null;
+    w.session.get = async (key: string) => {
+      const value = await read(key);
+      if (key === `sfdtSignIn_${HOST}` && (reads += 1) === 2) signOut = w.oauth.signOut(HOST);
+      return value;
+    };
+    const resp = await w.run({ method: 'POST', body: '{"Name":"x"}' });
+    expect(signOut).not.toBeNull();
+    await signOut;
+    expect(resp).toEqual({ ok: false, errors: [], signIn: 'signed-out' });
+    expect(w.calls).toEqual([]);
+  });
+});
+
 describe('what the page is told when the session is refused', () => {
   it('U136: without an app the answer says that no sign-in is set up', async () => {
     const w = world({ app: false, token: false });
@@ -487,6 +539,21 @@ describe('event streaming', () => {
     const w = world({ app: false, token: false });
     expect(await resolveStreamSession(LIGHTNING, streamDeps(w))).toEqual({ baseUrl: API, sid: SID });
     expect(w.calls).toEqual([]);
+  });
+
+  it('U147: Sign out while the stream asks with the token: no stream opens with it', async () => {
+    const w = world();
+    w.cookies = {};
+    before(w, TOKEN, () => w.oauth.signOut(HOST));
+    expect(await resolveStreamSession(LIGHTNING, streamDeps(w))).toBeNull();
+    expect(withToken(w)).toHaveLength(1);
+  });
+
+  it('U147: a renewal while the stream asks with the token: the stream opens with the new token', async () => {
+    const w = world();
+    w.cookies = {};
+    before(w, TOKEN, () => w.oauth.renew(storedToken()));
+    expect(await resolveStreamSession(LIGHTNING, streamDeps(w))).toEqual({ baseUrl: API, sid: RENEWED });
   });
 
   it('U147: opens nothing when neither the session nor the token is accepted', async () => {

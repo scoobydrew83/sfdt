@@ -289,12 +289,17 @@ export async function sfApiFetchTraced(
   });
   if (otherOrg) return { response: await sessionFetch(req, deps), token: null };
 
+  let refused: SfApiFetchFailure = { ok: false, errors: [] };
   if (sessionIds.length > 0 && !(await signIn.isSessionRefused(host, sessionIds))) {
     const response = await sessionFetch(req, deps);
     if (response.ok || !isRefusedSession(response.errors)) return { response, token: null };
     await signIn.rememberRefusedSession(host, sessionIds);
+    refused = response;
   }
-  return tokenFetch(req, token, deps, signIn);
+  // GUARD(test: extension/test/sf-sign-in-fallback.test.ts::U147: Sign out while the session is tried: the token that was read before it is not sent): an await between this read and the request lets a sign-out end the token that is then sent
+  const current = await signIn.tokenFor(host);
+  if (!current) return { response: { ...refused, signIn: 'signed-out' }, token: null };
+  return tokenFetch(req, current, deps, signIn);
 }
 
 export async function sfApiFetch(

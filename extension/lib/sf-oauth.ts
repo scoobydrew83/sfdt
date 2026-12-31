@@ -170,7 +170,7 @@ export function createOauth(deps: OauthDeps): Oauth {
     return apps;
   }
 
-  async function tokenFor(host: string): Promise<OauthToken | null> {
+  async function readToken(host: string): Promise<OauthToken | null> {
     const key = `${TOKEN_KEY_PREFIX}${host}`;
     try {
       const value = (await deps.session.get(key))?.[key];
@@ -178,6 +178,12 @@ export function createOauth(deps: OauthDeps): Oauth {
     } catch {
       return null;
     }
+  }
+
+  async function tokenFor(host: string): Promise<OauthToken | null> {
+    const ended = watchForEnd(host);
+    const token = await readToken(host);
+    return ended() ? null : token;
   }
 
   async function drop(host: string): Promise<void> {
@@ -332,7 +338,7 @@ export function createOauth(deps: OauthDeps): Oauth {
       throw new FlowError('The renewal came back for another user or org.');
     }
     token.username = await readUsername(app.host, token.accessToken, token.userId);
-    const replaced = await tokenFor(app.host);
+    const replaced = await readToken(app.host);
     // GUARD(test: extension/test/sf-oauth.test.ts::U136: a token that came back before the sign-out is revoked and not stored): an await between this check and the store lets a sign-out slip in, and its token stays
     let cancelled = ended();
     if (!cancelled) {
@@ -374,7 +380,7 @@ export function createOauth(deps: OauthDeps): Oauth {
   async function signOutHost(host: string, what: string): Promise<SignOutResult> {
     // GUARD(test: extension/test/sf-oauth.test.ts::U147: a request that comes while Sign out waits for Salesforce finds no sign-in to renew): an await before the removal is sent lets a renewal read the token and start a flow that no sign-out cancels
     endSignIn(host, what);
-    const reading = tokenFor(host);
+    const reading = readToken(host);
     const dropping = drop(host);
     const token = await reading;
     await dropping;
@@ -492,7 +498,8 @@ export function createOauth(deps: OauthDeps): Oauth {
     async renew(expired) {
       const host = expired.host;
       const ended = watchForEnd(host);
-      const stored = await tokenFor(host);
+      const stored = await readToken(host);
+      if (ended()) return null;
       if (!stored || stored.accessToken !== expired.accessToken) return stored;
       const clientId = (await readApps())[host]?.clientId;
       if (ended()) return null;
@@ -500,7 +507,8 @@ export function createOauth(deps: OauthDeps): Oauth {
       if (running) {
         await settled(running);
         if (ended()) return null;
-        const now = await tokenFor(host);
+        const now = await readToken(host);
+        if (ended()) return null;
         return now && now.accessToken !== expired.accessToken ? now : null;
       }
       if (!clientId) {

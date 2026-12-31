@@ -55,7 +55,10 @@ export async function resolveStreamSession(
       { fetchImpl: deps.fetchImpl, cookieGet: deps.cookieGet, cache: deps.cache, signIn: deps.signIn },
     );
     if (!response.ok) return null;
-    if (token) return { baseUrl: response.baseUrl, sid: token.accessToken };
+    if (token) {
+      const current = await deps.signIn.tokenFor(host);
+      return current ? { baseUrl: response.baseUrl, sid: current.accessToken } : null;
+    }
     const raw = await deps.cookieGet(response.baseUrl);
     return raw ? { baseUrl: response.baseUrl, sid: maybeDecodeSid(raw) } : null;
   }

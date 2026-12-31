@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createOauth, normalizeMyDomainHost, type OauthDeps } from '../lib/sf-oauth.js';
+import { createOauth, normalizeMyDomainHost, type OauthDeps, type OauthToken } from '../lib/sf-oauth.js';
 import { sfApiFetch } from '../lib/sf-api-proxy.js';
 
 const HOST = 'acme.my.salesforce.com';
@@ -175,6 +175,19 @@ function heldStore(w: World): Gate {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+function onTokenRead(w: World, when: (stored: OauthToken | undefined) => boolean, act: () => void): void {
+  const read = w.session.get;
+  let acted = false;
+  w.session.get = async (key: string) => {
+    const value = await read(key);
+    if (!acted && key === `sfdtSignIn_${HOST}` && when(value[key] as OauthToken | undefined)) {
+      acted = true;
+      act();
+    }
+    return value;
+  };
+}
 const revoked = (w: World): Array<string | null> =>
   w.requests.filter((r) => r.url === `${ORIGIN}/services/oauth2/revoke`).map((r) => new URLSearchParams(r.body).get('token'));
 
@@ -801,6 +814,66 @@ describe('a sign-out while a flow runs', () => {
     expect(await saving).toEqual({ ok: true, host: HOST });
     expect(w.launches.map((l) => l.url.searchParams.get('client_id'))).toEqual([CLIENT_ID, OTHER_KEY]);
     expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_TWO);
+  });
+});
+
+describe('a sign-out while the store is read', () => {
+  it('U147: a request that joined a renewal gets nothing when Sign out comes while it reads the store', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    const gate = held(w);
+    const first = oauth.renew(old);
+    await gate.reached;
+    const joined = oauth.renew(old);
+    await tick();
+    let signOut: Promise<unknown> | null = null;
+    onTokenRead(
+      w,
+      (stored) => stored?.accessToken === TOKEN_TWO,
+      () => {
+        signOut = oauth.signOut(HOST);
+      },
+    );
+    gate.release();
+    await first;
+    expect(await joined).toBeNull();
+    expect(signOut).not.toBeNull();
+    await signOut;
+    expect(w.session.data).toEqual({});
+  });
+
+  it('U147: a request that finds a newer token gets nothing when Sign out comes while it reads the store', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    expect((await oauth.renew(old))?.accessToken).toBe(TOKEN_TWO);
+    let signOut: Promise<unknown> | null = null;
+    onTokenRead(
+      w,
+      () => true,
+      () => {
+        signOut = oauth.signOut(HOST);
+      },
+    );
+    expect(await oauth.renew(old)).toBeNull();
+    expect(signOut).not.toBeNull();
+    await signOut;
+    expect(w.session.data).toEqual({});
+  });
+
+  it('U147: a read of the token that a sign-out overtakes gives nothing', async () => {
+    const { w, oauth } = await signedIn();
+    let signOut: Promise<unknown> | null = null;
+    onTokenRead(
+      w,
+      () => true,
+      () => {
+        signOut = oauth.signOut(HOST);
+      },
+    );
+    expect(await oauth.tokenFor(HOST)).toBeNull();
+    expect(await signOut).toEqual({ ok: true, host: HOST, wasSignedIn: true, revoked: true });
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+    expect(w.session.data).toEqual({});
   });
 });
 
