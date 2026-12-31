@@ -21,21 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`sfdt apex capture -- <command>`** (G21): runs a command under a user trace flag and saves the Apex debug logs
   that user produced meanwhile under `<logDir>/apex-capture/`, readable by the owner only, with a governor-limit
   summary. The flag sfdt created is deleted when the command ends, also when it fails and after Ctrl+C, `SIGTERM`,
-  `SIGHUP` or `SIGQUIT`; an active flag of the user is used and left alone. sfdt's own `sf` calls run in a process
-  group of their own (not on Windows), so a Ctrl+C in the terminal while the flag is created or deleted does not
-  end them; a delete that fails is checked and tried once more, and after a create whose `sf` call a signal ended
-  the one new flag of that user is found and deleted (also one that someone else made for that user with that
-  debug level in those seconds: sfdt cannot tell them apart). A create that ended in another way, for example refused
-  by the org, is never followed by that search, so a flag of someone else's making is not deleted. The third signal
-  during one wait for `sf` ends that wait, and when a call before the command fails, the `sf` calls that still
-  run are ended and the failure is reported at once. When the flag cannot be deleted, the output names it and the
-  command that deletes it. The exit code is the command's, or 128 plus the signal number when a signal stopped
-  sfdt before the command started or while the logs were read, also when the terminal was closed (129), and with
-  `--json` stdout holds only the envelope. A write to stdout or stderr that fails (`2>&1 | head -1`, a full disk,
-  a closed terminal) does not end sfdt: the command runs, the flag is deleted and the logs are saved; only a
-  `--json` envelope that cannot be written turns an exit code of 0 into 1. There is no MCP tool for it. The agent plugin's confirmation hook asks about a
-  `sfdt apex capture` that runs `sfdt deploy`, `rollback` or `release`. `docs/MCP.md` says how to add Certinia's
-  `@certinia/apex-log-mcp` for log analysis; the plugin does not start it.
+  `SIGHUP` or `SIGQUIT`; an active flag of the user is used and left alone. The exit code is the command's, and
+  with `--json` stdout holds only the envelope. `docs/USAGE.md` says when a flag can be left and how to delete it.
+  There is no MCP tool for it. The agent plugin's confirmation hook asks about a `sfdt apex capture` that runs
+  `sfdt deploy`, `rollback` or `release`. `docs/MCP.md` says how to add Certinia's `@certinia/apex-log-mcp` for
+  log analysis; the plugin does not start it.
 
 - **`sfdt data export` for a bulk data set** (U127): an operation in `bulk.json` can carry a `query`, and
   `sfdt data export <set>` writes its records as CSV to the operation's `file` through `sf data export bulk`.
