@@ -6,6 +6,7 @@ export const SIGN_IN_APPS_KEY = 'sfdt.signInApps';
 const TOKEN_KEY_PREFIX = 'sfdtSignIn_';
 const REFUSED_KEY_PREFIX = 'sfdtRefusedSession_';
 const HOST_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+const REVOKE_OF_AN_ENDED_TOKEN = 'unsupported_token_type';
 const CLIENT_ID_PATTERN = /^[\x21-\x7e]{8,512}$/;
 const IDENTITY_PATTERN =
   /^https:\/\/[^/]+\/id\/(00D[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)\/(005[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?)$/;
@@ -206,7 +207,8 @@ export function createOauth(deps: OauthDeps): Oauth {
         body: new URLSearchParams({ token: accessToken }).toString(),
         redirect: 'error',
       });
-      return res.ok;
+      if (res.ok) return true;
+      return res.status === 400 && new URLSearchParams(await res.text()).get('error') === REVOKE_OF_AN_ENDED_TOKEN;
     } catch {
       return false;
     }

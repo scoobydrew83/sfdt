@@ -10,6 +10,8 @@ const ORG_ID = '00D000000000001AAA';
 const USER_ID = '005000000000001AAA';
 const TOKEN_ONE = '00D000000000001!TOKEN-ONE-SECRET';
 const TOKEN_TWO = '00D000000000001!TOKEN-TWO-SECRET';
+const REVOKE_OF_AN_ENDED_TOKEN =
+  'error=unsupported_token_type&error_description=this%20token%20type%20is%20not%20supported';
 
 function area(initial: Record<string, unknown> = {}) {
   const data: Record<string, unknown> = { ...initial };
@@ -48,6 +50,7 @@ interface World {
   tokenAnswers: TokenAnswer[];
   launch: ReturnType<typeof vi.fn>;
   revokeStatus: number;
+  revokeBody: string;
   username: string | Error;
 }
 
@@ -59,6 +62,7 @@ function world(overrides: { local?: ReturnType<typeof area>; session?: ReturnTyp
     requests: [],
     tokenAnswers: [{ body: tokenBody(TOKEN_ONE) }, { body: tokenBody(TOKEN_TWO) }],
     revokeStatus: 200,
+    revokeBody: '',
     username: 'admin@example.com',
   } as unknown as World;
   w.launch = vi.fn(async (details: { url: string; interactive: boolean }) => {
@@ -79,14 +83,14 @@ function world(overrides: { local?: ReturnType<typeof area>; session?: ReturnTyp
     const respond = (status: number, body: unknown) => ({
       ok: status >= 200 && status < 300,
       status,
-      text: async () => JSON.stringify(body),
+      text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
       json: async () => body,
     });
     if (url.pathname === '/services/oauth2/token') {
       const answer = w.tokenAnswers.shift() ?? { status: 400, body: { error: 'invalid_grant' } };
       return respond(answer.status ?? 200, answer.body);
     }
-    if (url.pathname === '/services/oauth2/revoke') return respond(w.revokeStatus, {});
+    if (url.pathname === '/services/oauth2/revoke') return respond(w.revokeStatus, w.revokeBody);
     if (url.pathname.endsWith('/query')) {
       if (w.username instanceof Error) throw w.username;
       return respond(200, { records: [{ Username: w.username }] });
@@ -1163,6 +1167,27 @@ describe('signing out', () => {
     breakIt(w);
     expect(await oauth.signOut(HOST)).toEqual({ ok: true, host: HOST, wasSignedIn: true, revoked: false });
     expect(w.session.data).toEqual({});
+  });
+
+  it('U136: a revoke that Salesforce answers as it does for a token that had already ended is no failure', async () => {
+    const { w, oauth } = await signedIn();
+    w.revokeStatus = 400;
+    w.revokeBody = REVOKE_OF_AN_ENDED_TOKEN;
+    expect(await oauth.signOut(HOST)).toEqual({ ok: true, host: HOST, wasSignedIn: true, revoked: true });
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+    expect(w.session.data).toEqual({});
+  });
+
+  it.each([
+    ['a 400 with another error', 400, 'error=invalid_request&error_description=unsupported_token_type'],
+    ['a 400 without a body', 400, ''],
+    ['the same body under a 500', 500, REVOKE_OF_AN_ENDED_TOKEN],
+    ['the same error as JSON', 400, '{"error":"unsupported_token_type"}'],
+  ])('U136: %s is still a revoke that failed', async (_what, status, body) => {
+    const { w, oauth } = await signedIn();
+    w.revokeStatus = status;
+    w.revokeBody = body;
+    expect(await oauth.signOut(HOST)).toEqual({ ok: true, host: HOST, wasSignedIn: true, revoked: false });
   });
 
   it('U136: signing out without a sign-in calls nobody', async () => {
