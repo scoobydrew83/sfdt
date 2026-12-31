@@ -167,6 +167,13 @@ describe('apex run', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
+  it('U123: --debug-level and a repeated --category-level are passed to the runner', async () => {
+    await runJson(['apex', 'run', '--file', 'a.apex', '--debug-level', 'DETAIL', '--json']);
+    expect(runAnonymous).toHaveBeenLastCalledWith('dev', { file: 'a.apex', code: undefined, debugLevel: 'DETAIL', categoryLevels: undefined });
+    await runJson(['apex', 'run', '--file', 'a.apex', '--category-level', 'Apex_code=FINEST', '--category-level', 'Db=NONE', '--json']);
+    expect(runAnonymous).toHaveBeenLastCalledWith('dev', { file: 'a.apex', code: undefined, debugLevel: undefined, categoryLevels: ['Apex_code=FINEST', 'Db=NONE'] });
+  });
+
   it('sets a non-zero exit code when the Apex failed', async () => {
     runAnonymous.mockResolvedValue({ org: 'dev', success: false, compiled: false, compileProblem: 'bad', line: 1, column: 2 });
     const out = await runJson(['apex', 'run', '--file', 'scripts/x.apex', '--json']);

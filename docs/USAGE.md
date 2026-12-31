@@ -783,6 +783,8 @@ sfdt apex logs watch --duration 60 --max 3 --no-body
 # Anonymous Apex (mutating — the code runs in the org)
 sfdt apex run --file scripts/apex/reset-flags.apex
 echo 'System.debug(UserInfo.getUserName());' | sfdt apex run
+sfdt apex run --file scripts/apex/reset-flags.apex --debug-level DETAIL
+sfdt apex run --file scripts/apex/reset-flags.apex --category-level Apex_code=FINEST --category-level Db=FINE
 ```
 
 **Options:**
@@ -803,12 +805,16 @@ echo 'System.debug(UserInfo.getUserName());' | sfdt apex run
 | `logs watch --duration <seconds>` | Total watch window (default 300; `0` = until interrupted). Bounded by default so it is safe in CI |
 | `logs watch --max <n>` / `--no-body` | Stop after n new logs / report metadata without fetching bodies |
 | `run --file <path>` | Apex file to execute; without it, code is read from stdin (piped input) |
+| `run --debug-level <level>` | Level of the debug log that comes back with the result, passed to `sf apex run`: `NONE`, `DEBUGONLY`, `DB`, `PROFILING`, `CALLOUT` or `DETAIL` |
+| `run --category-level <Category=Level>` | Log level of one category of that log, passed to `sf apex run`; repeat it for more categories. Not together with `--debug-level` |
 
 **A trace flag for a class or trigger** sets the log levels of that code. It writes no log of its own: a user trace flag (`sfdt apex trace start`) is still needed to get a log. sfdt writes it through the Tooling API, because `sf apex trace create` offers only the log types `DEVELOPER_LOG` and `USER_DEBUG`, and the org accepts neither for a class or trigger (checked with Salesforce CLI 2.161.16 at API 68.0). A class or trigger of your own code wins over one of the same name in an installed package.
 
 `trace start --json` returns `startDate` and `expirationDate` as before. sfdt computes both, since `sf apex trace create` returns only the flag's id; the org's own times can differ by a second. `trace list` shows every log type, expired flags too, the latest expiry first.
 
 `apex run` reports the full compile/execution diagnostics (`compiled`, `compileProblem`, `exceptionMessage`, stack trace, and the debug log) and exits non-zero when the Apex failed — in `--json` mode the envelope still carries the diagnostics, so CI can branch on `result.success`.
+
+`--debug-level` and `--category-level` change the returned log only while the user has no active trace flag. **An active trace flag wins:** the org then writes the log with the levels of the flag's debug level, whatever these two options say (checked with Salesforce CLI 2.161.16 at API 68.0). Stop the flag (`sfdt apex trace stop`) to get the levels you asked for. A level or category the Salesforce CLI does not know is refused with its message.
 
 Only logs generated *after* `apex logs watch` starts are streamed; pre-existing logs are skipped.
 

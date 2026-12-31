@@ -253,6 +253,8 @@ export function registerApexCommand(program) {
     .description('Execute Anonymous Apex from --file or stdin (mutating — code runs in the org)')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--file <path>', 'Path to an Apex code file')
+    .option('--debug-level <level>', 'Level of the returned debug log, passed to sf apex run (NONE, DEBUGONLY, DB, PROFILING, CALLOUT or DETAIL). An active trace flag of the user wins over it')
+    .option('--category-level <Category=Level>', 'Log level of one category of the returned debug log, passed to sf apex run; repeat for more. Not with --debug-level. An active trace flag of the user wins over it', (value, all = []) => [...all, value])
     .option('--json', 'Emit structured JSON to stdout')
     .action(
       makeAction('Run Anonymous Apex', async (org, options) => {
@@ -264,7 +266,12 @@ export function registerApexCommand(program) {
           code = await readStdin();
           if (!code.trim()) throw new Error('No Apex code received on stdin.');
         }
-        const payload = await runAnonymous(org, { file: options.file, code });
+        const payload = await runAnonymous(org, {
+          file: options.file,
+          code,
+          debugLevel: options.debugLevel,
+          categoryLevels: options.categoryLevel,
+        });
         return {
           payload,
           exitCode: payload.success ? 0 : 1,

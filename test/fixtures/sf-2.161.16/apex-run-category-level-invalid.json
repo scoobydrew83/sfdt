@@ -1,0 +1,10 @@
+{
+  "name": "SfError",
+  "message": "Invalid category \"Foo\". Valid categories: Db, Workflow, Validation, Callout, Apex_code, Apex_profiling, Visualforce, System, Wave, Nba, All",
+  "exitCode": 1,
+  "context": "Run",
+  "warnings": [],
+  "code": "SfError",
+  "status": 1,
+  "commandName": "Run"
+}

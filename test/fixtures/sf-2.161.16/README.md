@@ -364,3 +364,8 @@ CLI version changes or an org check runs.
 - `../sf-2.152.14/apex-trace-create.stderr.txt`: what Salesforce CLI 2.152.14, which has no
   `sf apex trace`, printed on stderr for `sf apex trace create --json`. It printed nothing on stdout
   and ended with exit code 127.
+- `apex-run-debug-level-detail.json`, `apex-run-category-level.json` and
+  `apex-run-category-level-invalid.json`: `sf apex run --file <file> --json` with `--debug-level DETAIL`,
+  with `--category-level Apex_code=FINEST --category-level Db=NONE`, and with a category the CLI does
+  not know, captured from a Developer Edition scratch org at API 68.0 while the user had no active
+  trace flag, then scrubbed (user id and username are placeholders).

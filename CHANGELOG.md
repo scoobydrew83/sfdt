@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the same on `trace stop` and in the MCP tool `sfdt_apex_trace` (`class`, `trigger`). Such a flag sets the log
   levels of that code; a user trace flag is still needed to get a log.
 
+- **`sfdt apex run --debug-level` and `--category-level`** (U123, U166): both are passed to `sf apex run`, so the
+  caller decides what the returned debug log holds. `--category-level` can be repeated; the two exclude each
+  other. The MCP tool `sfdt_apex_run` takes `debugLevel` and `categoryLevels`. An active trace flag of the user
+  wins over both.
+
 ### Changed
 
 - **User trace flags go through `sf apex trace`** (U122, U165, V14, V19): `sfdt apex trace start`, `list` and

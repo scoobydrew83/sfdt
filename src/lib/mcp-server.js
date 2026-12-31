@@ -929,20 +929,23 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_apex_run',
-    description: 'Execute Anonymous Apex in the org from a file or inline code. Mutating (the code runs with the authenticated user\'s permissions) — requires confirmExecution.',
+    description: 'Execute Anonymous Apex in the org from a file or inline code, and return the debug log of the run with the result. debugLevel or categoryLevels set what that log holds, unless the user has an active trace flag: then the flag\'s levels apply. Mutating (the code runs with the authenticated user\'s permissions) — requires confirmExecution.',
     inputSchema: {
       type: 'object',
       properties: {
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         file: { type: 'string', description: 'Path to an Apex code file (relative to the project root).' },
         apexCode: { type: 'string', description: 'Inline Apex code (used when no file is given).' },
+        debugLevel: { type: 'string', description: 'Level of the returned debug log: NONE, DEBUGONLY, DB, PROFILING, CALLOUT or DETAIL. Not together with categoryLevels.' },
+        categoryLevels: { type: 'array', items: { type: 'string' }, description: 'Log level per category of the returned debug log, each as Category=Level (for example "Apex_code=FINEST", "Db=FINE"). Not together with debugLevel.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to execute code in the org.' }
       },
       required: ['confirmExecution']
     },
     examples: [
       { description: 'Run an Apex script file against the dev org', input: { org: 'dev', file: 'scripts/apex/reset-flags.apex', confirmExecution: true } },
-      { description: 'Run a one-liner inline', input: { apexCode: 'System.debug(UserInfo.getUserName());', confirmExecution: true } }
+      { description: 'Run a one-liner inline', input: { apexCode: 'System.debug(UserInfo.getUserName());', confirmExecution: true } },
+      { description: 'Run a script and get a detailed debug log back', input: { org: 'dev', file: 'scripts/apex/reset-flags.apex', debugLevel: 'DETAIL', confirmExecution: true } }
     ]
   },
   {
@@ -1747,6 +1750,10 @@ export class SfdtMcpServer {
         if (!args.file && !args.apexCode) {
           throw new Error('Provide "file" (a path in the project) or "apexCode" (inline Apex).');
         }
+        const categoryLevels = Array.isArray(args.categoryLevels) ? args.categoryLevels : [];
+        if (args.debugLevel && categoryLevels.length > 0) {
+          throw new Error('Pass debugLevel or categoryLevels, not both. Nothing was run.');
+        }
         // GUARD(test: test/lib/mcp-server.test.js::rejects an absolute file for sfdt_apex_run despite confirmExecution): sf opens the file itself, so a symlink must be refused before
         let apexFile = args.file ? await resolveForExternalRead(projectRoot, args.file, 'file') : null;
         let tmpDir = null;
@@ -1758,6 +1765,8 @@ export class SfdtMcpServer {
         try {
           const cliArgs = ['apex', 'run', '--file', apexFile, '--json'];
           if (args.org) cliArgs.push('--org', args.org);
+          if (args.debugLevel) cliArgs.push('--debug-level', args.debugLevel);
+          for (const entry of categoryLevels) cliArgs.push('--category-level', entry);
           // GUARD(test: test/lib/mcp-hardening.test.js::U158, U159: the file with the code is there when the command runs, also after a): without await the file is deleted before sf reads it
           return await this.#runJson(name, cliArgs);
         } finally {

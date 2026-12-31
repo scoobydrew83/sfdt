@@ -87,3 +87,24 @@ describe('sfdt_apex_trace', () => {
     expect(execa).not.toHaveBeenCalled();
   });
 });
+
+describe('sfdt_apex_run', () => {
+  it('U166: debugLevel and categoryLevels reach sfdt apex run, so the log comes back with the result', async () => {
+    expect(props('sfdt_apex_run').debugLevel.type).toBe('string');
+    expect(props('sfdt_apex_run').categoryLevels).toMatchObject({ type: 'array', items: { type: 'string' } });
+    expect(describedAs('sfdt_apex_run')).toMatch(/active trace flag/);
+    execa.mockResolvedValue(ok({ success: true, compiled: true, logs: '68.0 APEX_CODE,FINER' }));
+    const res = await call('sfdt_apex_run', { org: 'dev', apexCode: 'System.debug(1);', debugLevel: 'DETAIL', confirmExecution: true });
+    expect(res.body).toMatchObject({ success: true, logs: '68.0 APEX_CODE,FINER' });
+    expect(childArgv().slice(-4)).toEqual(['--org', 'dev', '--debug-level', 'DETAIL']);
+    await call('sfdt_apex_run', { org: 'dev', apexCode: 'System.debug(1);', categoryLevels: ['Apex_code=FINEST', 'Db=NONE'], confirmExecution: true });
+    expect(childArgv().slice(-4)).toEqual(['--category-level', 'Apex_code=FINEST', '--category-level', 'Db=NONE']);
+  });
+
+  it('U166: both inputs at once are refused and nothing runs', async () => {
+    const res = await call('sfdt_apex_run', { apexCode: 'System.debug(1);', debugLevel: 'DETAIL', categoryLevels: ['Db=FINE'], confirmExecution: true });
+    expect(res.isError).toBe(true);
+    expect(res.text).toMatch(/not both/);
+    expect(execa).not.toHaveBeenCalled();
+  });
+});

@@ -538,6 +538,36 @@ describe('runAnonymous', () => {
     await expect(runAnonymous('dev', { file: '/p/x.apex' })).rejects.toThrow(/plugin-apex/);
   });
 
+  it('U123: --debug-level reaches sf apex run and the log it returns is in the result', async () => {
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: fixture('sf-2.161.16/apex-run-debug-level-detail.json') });
+    const out = await runAnonymous('dev', { file: '/p/script.apex', debugLevel: 'DETAIL' });
+    expect(sfCalls()).toEqual([['apex', 'run', '--file', '/p/script.apex', '--target-org', 'dev', '--json', '--debug-level', 'DETAIL']]);
+    expect(out).toMatchObject({ success: true, compiled: true, file: '/p/script.apex' });
+    expect(out.logs.split('\n')[0]).toBe('68.0 APEX_CODE,FINER;APEX_PROFILING,FINE;CALLOUT,INFO;DB,INFO;SYSTEM,FINEST');
+  });
+
+  it('U123: every --category-level reaches sf apex run as a flag of its own', async () => {
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: fixture('sf-2.161.16/apex-run-category-level.json') });
+    const out = await runAnonymous('dev', { file: '/p/script.apex', categoryLevels: ['Apex_code=FINEST', 'Db=NONE'] });
+    expect(sfCalls()[0].slice(7)).toEqual(['--category-level', 'Apex_code=FINEST', '--category-level', 'Db=NONE']);
+    expect(out.logs.split('\n')[0]).toBe('68.0 APEX_CODE,FINEST;DB,NONE');
+  });
+
+  it('U123: a category the Salesforce CLI refuses is reported with its message', async () => {
+    execa.mockResolvedValueOnce({ exitCode: 1, stdout: fixture('sf-2.161.16/apex-run-category-level-invalid.json') });
+    await expect(runAnonymous('dev', { file: '/p/script.apex', categoryLevels: ['Foo=FINE'] })).rejects.toThrow(/Invalid category "Foo"/);
+  });
+
+  it.each([
+    ['both at once', { debugLevel: 'DETAIL', categoryLevels: ['Db=FINE'] }, /not both/],
+    ['a debug level that is a flag', { debugLevel: '--target-org' }, /--debug-level/],
+    ['a category level that is a flag', { categoryLevels: ['--file=/etc/passwd'] }, /--category-level/],
+    ['a category level without a level', { categoryLevels: ['Db'] }, /Category=Level/],
+  ])('U123: %s is refused before sf runs', async (_what, options, message) => {
+    await expect(runAnonymous('dev', { file: '/p/script.apex', ...options })).rejects.toThrow(message);
+    expect(execa).not.toHaveBeenCalled();
+  });
+
   it('requires code or a file', async () => {
     await expect(runAnonymous('dev', {})).rejects.toThrow(/Provide Apex code/);
   });

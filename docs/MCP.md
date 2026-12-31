@@ -652,8 +652,9 @@ Starts or stops Apex debug trace flags: writes `TraceFlag` records, for a user o
 * User flags go through `sf apex trace`. With a Salesforce CLI that does not have that command, and for a class or trigger, the Tooling API is used. A flag the org refuses is an error and is not tried a second way.
 
 #### `sfdt_apex_run`
-Executes Anonymous Apex in the org from a project file or inline code. **Requires `confirmExecution`.**
-* **Arguments:** `org`, `file` (project-relative path) or `apexCode` (inline), `confirmExecution` (**required**).
+Executes Anonymous Apex in the org from a project file or inline code, and returns the debug log of the run in `logs`. **Requires `confirmExecution`.**
+* **Arguments:** `org`, `file` (project-relative path) or `apexCode` (inline), `debugLevel` (`NONE`, `DEBUGONLY`, `DB`, `PROFILING`, `CALLOUT` or `DETAIL`) or `categoryLevels` (array of `Category=Level`), not both, `confirmExecution` (**required**).
+* `debugLevel` and `categoryLevels` are passed to `sf apex run`. An active trace flag of the user wins over them: the log then has the levels of the flag.
 
 ---
 

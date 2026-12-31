@@ -927,6 +927,20 @@
               "description": "Path to an Apex code file"
             },
             {
+              "flags": "--debug-level <level>",
+              "name": "debugLevel",
+              "required": false,
+              "default": null,
+              "description": "Level of the returned debug log, passed to sf apex run (NONE, DEBUGONLY, DB, PROFILING, CALLOUT or DETAIL). An active trace flag of the user wins over it"
+            },
+            {
+              "flags": "--category-level <Category=Level>",
+              "name": "categoryLevel",
+              "required": false,
+              "default": null,
+              "description": "Log level of one category of the returned debug log, passed to sf apex run; repeat for more. Not with --debug-level. An active trace flag of the user wins over it"
+            },
+            {
               "flags": "--json",
               "name": "json",
               "required": false,

@@ -919,7 +919,7 @@
     },
     {
       "name": "sfdt_apex_run",
-      "description": "Execute Anonymous Apex in the org from a file or inline code. Mutating (the code runs with the authenticated user's permissions) — requires confirmExecution.",
+      "description": "Execute Anonymous Apex in the org from a file or inline code, and return the debug log of the run with the result. debugLevel or categoryLevels set what that log holds, unless the user has an active trace flag: then the flag's levels apply. Mutating (the code runs with the authenticated user's permissions) — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
       "toolset": "testing-quality",
@@ -931,6 +931,8 @@
         "org",
         "file",
         "apexCode",
+        "debugLevel",
+        "categoryLevels",
         "confirmExecution",
         "confirmOrg"
       ]

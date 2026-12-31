@@ -433,6 +433,20 @@ export async function watchLogs(orgAlias, options = {}, deps = {}) {
   return { org: orgAlias, watchedMs: now() - startedAt, newLogs: collected.length, logs: collected };
 }
 
+function logLevelFlags({ debugLevel, categoryLevels }) {
+  const categories = categoryLevels ?? [];
+  if (debugLevel && categories.length > 0) throw new Error('Use --debug-level or --category-level, not both.');
+  if (debugLevel && !/^[A-Za-z_]+$/.test(debugLevel)) {
+    throw new Error(`--debug-level must be a level name such as DETAIL (got "${debugLevel}").`);
+  }
+  for (const entry of categories) {
+    if (!/^[A-Za-z_]+=[A-Za-z_]+$/.test(String(entry))) {
+      throw new Error(`--category-level must have the form Category=Level, for example Apex_code=FINEST (got "${entry}").`);
+    }
+  }
+  return [...(debugLevel ? ['--debug-level', debugLevel] : []), ...categories.flatMap((entry) => ['--category-level', entry])];
+}
+
 /**
  * Execute Anonymous Apex from a file or an inline code string.
  * Mutating — the code runs with the authenticated user's permissions.
@@ -445,9 +459,12 @@ export async function watchLogs(orgAlias, options = {}, deps = {}) {
  * @param {object} options
  * @param {string} [options.file] - Path to a .apex file.
  * @param {string} [options.code] - Inline Apex code (written to a temp file).
+ * @param {string} [options.debugLevel] - `sf apex run --debug-level`, passed as it is.
+ * @param {string[]} [options.categoryLevels] - `sf apex run --category-level`, one `Category=Level` each.
  */
-export async function runAnonymous(orgAlias, { file, code } = {}) {
+export async function runAnonymous(orgAlias, { file, code, debugLevel, categoryLevels = [] } = {}) {
   if (!file && !code) throw new Error('Provide Apex code via a file or inline string.');
+  const logFlags = logLevelFlags({ debugLevel, categoryLevels });
   let apexFile = file;
   let tmpDir = null;
   if (!apexFile) {
@@ -457,7 +474,7 @@ export async function runAnonymous(orgAlias, { file, code } = {}) {
   }
   try {
     // GUARD(test: test/lib/apex-runner.test.js::returns diagnostics for a successful run from a file): sf apex run exits non-zero yet prints its result
-    const proc = await execa('sf', ['apex', 'run', '--file', apexFile, '--target-org', orgAlias, '--json'], {
+    const proc = await execa('sf', ['apex', 'run', '--file', apexFile, '--target-org', orgAlias, '--json', ...logFlags], {
       reject: false,
     });
     const parsed = safeParse(proc.stdout);
