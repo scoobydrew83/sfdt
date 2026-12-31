@@ -87,7 +87,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         ruleSelector: { type: 'array', items: { type: 'string' }, description: 'Code Analyzer rule selectors to run in place of its Recommended set, e.g. ["pmd:Security"]. A selector that matches no rule gives SKIPPED.' },
-        severityThreshold: { type: 'number', description: 'Fail on violations of this severity or worse, 1 (Critical) to 5 (Info). Default: quality.severityThreshold of the config, else none.' },
+        severityThreshold: { type: 'number', description: 'Fail on violations of this severity or worse, 1 (Critical) to 5 (Info). Default: quality.severityThreshold of the config, else none. 0 turns the threshold of the config off for this run.' },
         fixPlan: { type: 'boolean', description: 'Also ask the configured AI provider for a plan to fix what was found; it is in "output". A single answer, never an interactive session.' },
         apexGuru: { type: 'boolean', description: 'Run only the ApexGuru org-side analysis check (license/edition-gated; degrades to skipped, never an error).' },
         org: { type: 'string', description: 'Target org alias for the ApexGuru check (defaults to the configured defaultOrg).' }

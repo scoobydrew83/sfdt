@@ -637,6 +637,11 @@ describe('SfdtMcpServer', () => {
       expect(result.content[0].text).toContain('Quality check failed');
     });
 
+    it('U088: the schema of sfdt_quality says that severityThreshold 0 turns the threshold of the config off', () => {
+      const text = TOOLS.find((t) => t.name === 'sfdt_quality').inputSchema.properties.severityThreshold.description;
+      expect(text).toContain('0 turns the threshold of the config off for this run.');
+    });
+
     it('V08: sfdt_quality refuses the removed generateStubs input, names the replacement and runs nothing', async () => {
       execa.mockClear();
 
