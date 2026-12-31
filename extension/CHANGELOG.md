@@ -4,6 +4,13 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **Show API Names says when it does not recognise a record page** (U138). It finds the field labels and the
+  record header by Salesforce's own markup. When neither is on a page that has finished loading, it now says
+  "layout not recognised", once for a record and in its window, where it used to show nothing. The markup of a
+  Winter '27 record page is recognised; a test holds a captured copy.
+
 ### Changed
 
 - **"Deploy or Rollback…" in Flow Builder is now "Deploy or Deactivate…"** (U045). The second action always

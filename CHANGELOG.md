@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named for a type or folder that could not be listed, and a component whose absence the listing cannot prove is
   listed apart and never removed. The MCP tool `sfdt_retrofit` takes `includeDeletions`. A retrofit of a project
   that holds such components no longer ends with "source matches local source".
+- **Chrome extension: Show API Names says "layout not recognised"** (U138) when a record page has neither the
+  field labels nor the header it looks for, where it used to show nothing.
 
 ### Changed
 

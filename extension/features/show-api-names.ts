@@ -18,6 +18,10 @@ const MARKER_CLASS = 'sfdt-api-name';
 const FIELD_LABEL_SELECTOR = '.test-id__field-label-container.slds-form-element__label';
 const HEADER_SELECTOR = '.entityNameTitle';
 const DEFAULT_RECORD_TYPE_ID = '012000000000000AAA';
+const LAYOUT_QUIET_MS = 5000;
+const LAYOUT_NOTICE_MS = 10000;
+export const LAYOUT_NOT_RECOGNISED =
+  'Show API Names: layout not recognised. Neither a field label nor the record header was found on this page, so no API names are shown. Salesforce may have changed the page.';
 
 /** Standard Salesforce 15→18 char id: one checksum char per 5-char block, a
  * bit per uppercase letter, mapped through the base-32 alphabet. */
@@ -230,6 +234,10 @@ export function annotateHeader(doc: Document, sobjectName: string, longId: strin
   header.appendChild(span);
 }
 
+export function hasKnownLayout(doc: Document): boolean {
+  return doc.querySelector(`${FIELD_LABEL_SELECTOR}, ${HEADER_SELECTOR}`) !== null;
+}
+
 export function clearAnnotations(doc: Document): void {
   doc.querySelectorAll(`.${MARKER_CLASS}`).forEach((el) => el.remove());
 }
@@ -260,6 +268,10 @@ export function createShowApiNamesFeature(options: ShowApiNamesOptions = {}): Fe
   let view: ViewHandle | null = null;
   let currentMaps: LabelMaps | null = null;
   let currentCtx: RecordPageContext | null = null;
+  let layoutTimer: number | null = null;
+  let layoutSeen = false;
+  let layoutUnrecognised = false;
+  const layoutNoticeShownFor = new Set<string>();
 
   const recordCache = new Map<string, Record<string, unknown>>();
   const describeCache = new Map<string, SObjectDescribe>();
@@ -321,13 +333,45 @@ export function createShowApiNamesFeature(options: ShowApiNamesOptions = {}): Fe
     if (!currentMaps || !currentCtx) return;
     annotateFieldLabels(doc, currentMaps);
     annotateHeader(doc, currentCtx.sobjectName, getLongId(currentCtx.recordId));
+    if (!layoutSeen && hasKnownLayout(doc)) {
+      layoutSeen = true;
+      layoutUnrecognised = false;
+      stopLayoutCheck();
+    }
+  }
+
+  function stopLayoutCheck(): void {
+    if (layoutTimer !== null) win.clearTimeout(layoutTimer);
+    layoutTimer = null;
+  }
+
+  function armLayoutCheck(): void {
+    stopLayoutCheck();
+    if (!active || layoutSeen) return;
+    layoutTimer = win.setTimeout(checkLayout, LAYOUT_QUIET_MS);
+  }
+
+  function checkLayout(): void {
+    layoutTimer = null;
+    if (!active || !currentCtx || layoutSeen) return;
+    if (doc.readyState !== 'complete' || doc.visibilityState === 'hidden') {
+      armLayoutCheck();
+      return;
+    }
+    if (hasKnownLayout(doc)) return;
+    layoutUnrecognised = true;
+    if (layoutNoticeShownFor.has(currentCtx.recordId)) return;
+    layoutNoticeShownFor.add(currentCtx.recordId);
+    showToast(LAYOUT_NOT_RECOGNISED, { doc, kind: 'warning', durationMs: LAYOUT_NOTICE_MS });
   }
 
   function startObserver(): void {
     if (observer) return;
     let scheduled = false;
     observer = new MutationObserver(() => {
-      if (!active || scheduled) return;
+      if (!active) return;
+      armLayoutCheck();
+      if (scheduled) return;
       scheduled = true;
       requestAnimationFrame(() => {
         scheduled = false;
@@ -349,6 +393,7 @@ export function createShowApiNamesFeature(options: ShowApiNamesOptions = {}): Fe
       active = true;
       applyAnnotations();
       startObserver();
+      armLayoutCheck();
     } catch (err) {
       console.warn('[SFDT show-api-names] activate failed:', err);
     }
@@ -360,6 +405,9 @@ export function createShowApiNamesFeature(options: ShowApiNamesOptions = {}): Fe
     observer = null;
     currentMaps = null;
     currentCtx = null;
+    stopLayoutCheck();
+    layoutSeen = false;
+    layoutUnrecognised = false;
     clearAnnotations(doc);
   }
 
@@ -404,6 +452,14 @@ export function createShowApiNamesFeature(options: ShowApiNamesOptions = {}): Fe
       ? `Current record: ${ctx.sobjectName} · ${ctx.recordId}`
       : 'Open a Lightning record page to use the copy helpers.';
     body.appendChild(hint);
+
+    if (ctx && layoutUnrecognised) {
+      const notice = doc.createElement('div');
+      notice.classList.add('sfdt-callout', 'sfdt-warn');
+      notice.setAttribute('role', 'status');
+      notice.textContent = LAYOUT_NOT_RECOGNISED;
+      body.appendChild(notice);
+    }
 
     const buttonRow = doc.createElement('div');
     buttonRow.classList.add('sfdt-row', 'sfdt-wrap');
