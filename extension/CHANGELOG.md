@@ -6,6 +6,18 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ### Added
 
+- **Sign-in for orgs that refuse the browser session** (U136, U147, U047). An org with API Access Control lets only
+  approved apps use the API and answers the browser session with `INVALID_SESSION_ID`, so no tool of the extension
+  worked there. You can now add an External Client App that an admin created in the org, with its My Domain host and
+  consumer key on the options page, and sign in through it (OAuth 2.0 with PKCE, scope `api`, no secret and no
+  refresh token). The browser session stays first; the token is used only when Salesforce refuses the session or
+  the browser has none, for REST, Tooling, SOAP and the event stream alike, so the deploy and the retrieve in the
+  browser work in such an org too. The token is kept in the memory of the browser and in the background worker only.
+  An expired token is renewed once without a window; **Sign out** revokes it at Salesforce. A request that
+  Salesforce answered is never sent a second time. Off until you add an app. The setup steps are in the README.
+  **New permission: `identity`**, used for this sign-in only.
+- **The error of a refused session names the cause and the setting** (U136). Without a sign-in for the org it says
+  that the org probably lets only approved apps use the API, and which section of the options to open.
 - **Show API Names says when it does not recognise a record page** (U138). It finds the field labels and the
   record header by Salesforce's own markup. When neither is on a page that has finished loading, it now says
   "layout not recognised", once for a record and in its window, where it used to show nothing. The markup of a

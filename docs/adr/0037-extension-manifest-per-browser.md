@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted. Recorded on 2026-12-24 from comments in the code. Changed on 2026-12-31: the Firefox branch is gone.
+Accepted. Recorded on 2026-12-24 from comments in the code. Changed on 2026-12-31: the Firefox branch is gone, and the `identity`
+permission was added.
 
 ## Context
 
@@ -15,6 +16,8 @@ features could not have worked. Keeping the branch promised a browser that nobod
 - The extension is built for Chrome only. There is one manifest, and it does not depend on the browser. It declares `side_panel`
   and the `sidePanel` permission, which gives no new access to data or hosts. There is no Firefox script, and the bridge keeps
   refusing other origins. Support for another browser is a new decision with its own tests, not a branch in this file.
+- The `identity` permission is for the sign-in of ADR 0046 and for nothing else. The manifest has no `oauth2` block and no fixed
+  `key`: the app belongs to the org of the user, and its callback URL is read from the installed extension.
 - `openPanelOnActionClick` is not set. The toolbar button opens the action popup, and the panel opens from a button in the popup.
 - Keyboard shortcuts are declared in the manifest. The browser registers them, so they work before the content script has
   settled, and a person can change them at `chrome://extensions/shortcuts`.

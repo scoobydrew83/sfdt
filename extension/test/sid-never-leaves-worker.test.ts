@@ -38,6 +38,29 @@ function allScannedFiles(): string[] {
 
 const BEARER_RE = /Authorization[^\n]*Bearer/;
 
+const SIGN_IN_INTERNALS = [
+  'chrome.identity',
+  'launchWebAuthFlow',
+  'getRedirectURL',
+  'storage.session',
+  'sf-oauth',
+  'sfdtSignIn_',
+  '/services/oauth2/authorize',
+  '/services/oauth2/token',
+  '/services/oauth2/revoke',
+  'access_token',
+  'accessToken',
+  'code_verifier',
+];
+
+const WORKER_ONLY_IMPORTERS = ['entrypoints/background.ts', 'lib/sf-api-proxy.ts'];
+
+function allSourceFiles(): string[] {
+  return ['features', 'ui', 'lib', 'entrypoints'].flatMap((dir) => collectTsFiles(path.join(EXT_ROOT, dir)));
+}
+
+const relative = (file: string): string => path.relative(EXT_ROOT, file).split(path.sep).join('/');
+
 describe('sid never leaves the worker (P0-4 guard)', () => {
   const files = allScannedFiles();
 
@@ -63,6 +86,55 @@ describe('sid never leaves the worker (P0-4 guard)', () => {
   it('no feature/UI/entrypoint code attaches a raw Authorization: Bearer header', () => {
     const offenders = files.filter((f) => BEARER_RE.test(readFileSync(f, 'utf8')));
     expect(offenders).toEqual([]);
+  });
+
+  it.each(SIGN_IN_INTERNALS)('U147: no feature/UI/entrypoint code touches %s', (needle) => {
+    const offenders = files.filter((f) => readFileSync(f, 'utf8').includes(needle)).map(relative);
+    expect(offenders).toEqual([]);
+  });
+
+  it('U147: only the worker loads the sign-in module, and its request path knows the types only', () => {
+    const importers = allSourceFiles()
+      .filter((f) => /from '[^']*sf-oauth\.js'/.test(readFileSync(f, 'utf8')))
+      .map(relative)
+      .sort();
+    expect(importers).toEqual([...WORKER_ONLY_IMPORTERS].sort());
+    const atRuntime = importers.filter((rel) =>
+      /^import (?!type )[^;]*from '[^']*sf-oauth\.js'/m.test(readFileSync(path.join(EXT_ROOT, rel), 'utf8')),
+    );
+    expect(atRuntime).toEqual(['entrypoints/background.ts']);
+  });
+
+  it('U147: the answer that still names the token is read by the stream worker only', () => {
+    const readers = allSourceFiles()
+      .filter((f) => readFileSync(f, 'utf8').includes('sfApiFetchTraced'))
+      .map(relative)
+      .sort();
+    expect(readers).toEqual(['lib/sf-api-proxy.ts', 'lib/sf-stream-worker.ts']);
+  });
+
+  it('U147: only the worker calls chrome.identity', () => {
+    const callers = allSourceFiles()
+      .filter((f) => readFileSync(f, 'utf8').includes('chrome.identity'))
+      .map(relative);
+    expect(callers).toEqual(['entrypoints/background.ts']);
+  });
+
+  it('U147: the sign-in module writes the token to session storage only, and logs nothing', () => {
+    const src = readFileSync(path.join(EXT_ROOT, 'lib', 'sf-oauth.ts'), 'utf8');
+    const localWrites = [...src.matchAll(/deps\.local\.set\(([^)]*)\)/g)].map((m) => m[1]);
+    expect(localWrites.length).toBeGreaterThan(0);
+    expect(localWrites.every((args) => args === '{ [SIGN_IN_APPS_KEY]: apps }')).toBe(true);
+    expect(src).not.toMatch(/console\./);
+    expect(src).not.toMatch(/refresh_token/);
+    expect(src).not.toMatch(/client_secret/);
+    expect(src).not.toMatch(/chrome\./);
+  });
+
+  it('U147: the sign-in module never writes the token into a URL', () => {
+    const src = readFileSync(path.join(EXT_ROOT, 'lib', 'sf-oauth.ts'), 'utf8');
+    expect(src).not.toMatch(/`https:[^`]*\$\{[^}]*(accessToken|code|verifier)\b/i);
+    expect(src).toContain('body: new URLSearchParams({ token: accessToken }).toString()');
   });
 
   it('an sfApiFetch worker response carries NO sid field', async () => {

@@ -9,7 +9,7 @@ export default defineConfig({
     name: 'SFDT for Salesforce',
     description:
       'Productivity tools for Salesforce admins & developers — Flow, Setup, Object Manager, record pages, SOQL/REST/SOAP & AI.',
-    permissions: ['storage', 'clipboardWrite', 'cookies', 'contextMenus', 'sidePanel'],
+    permissions: ['storage', 'clipboardWrite', 'cookies', 'contextMenus', 'sidePanel', 'identity'],
     side_panel: { default_path: 'sidepanel.html' },
     // GUARD(test: extension/test/extension-config.test.ts::keeps the sessions of an incognito window apart): an incognito window would share the sessions of the normal profile
     incognito: 'split',

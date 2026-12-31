@@ -153,6 +153,17 @@ describe('build and lint configuration', () => {
     }
   });
 
+  it('U147: the linter keeps the sign-in of the extension out of feature and UI code', async () => {
+    const eslint = new ESLint({ cwd: ROOT });
+    for (const folder of ['features', 'ui']) {
+      const code = 'export const a = () => chrome.identity.launchWebAuthFlow({ url: "https://example.com", interactive: true });\n';
+      const [result] = await eslint.lintText(code, { filePath: path.join(ROOT, 'extension', folder, 'guard-check.ts') });
+      const messages = result.messages.filter((m) => m.ruleId === 'no-restricted-syntax');
+      expect(messages, folder).toHaveLength(1);
+      expect(messages[0].message).toMatch(/worker-only/);
+    }
+  });
+
   it('the dashboard bundle ships the licenses of what it bundles', async () => {
     const { default: config } = await import('../gui/vite.config.js');
     expect(config.build.license).toEqual({ fileName: 'THIRD_PARTY_LICENSES.md' });

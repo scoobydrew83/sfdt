@@ -1,5 +1,6 @@
 import { mySalesforceHostname } from './hostname.js';
-import { isSalesforceErrorBody } from './sf-error-body.js';
+import { isSalesforceErrorBody, looksLikeSoapFault, parseRestErrorDetails } from './sf-error-body.js';
+import type { Oauth, OauthToken } from './sf-oauth.js';
 
 // GUARD(test: extension/test/api-guards.test.ts::puts the session into a header with the prefix of the Metadata API): the session id could be put into the body of the call
 export const SOAP_SID_SENTINEL = '__SFDT_SID_SENTINEL__';
@@ -26,9 +27,12 @@ export interface SfApiFetchSuccess {
   baseUrl: string;
 }
 
+export type SignInHint = 'not-set-up' | 'signed-out' | 'ended';
+
 export interface SfApiFetchFailure {
   ok: false;
   errors: { baseUrl: string; status: number; errorText: string }[];
+  signIn?: SignInHint;
 }
 
 export type SfApiFetchResponse = SfApiFetchSuccess | SfApiFetchFailure;
@@ -49,6 +53,17 @@ export interface SfApiProxyDeps {
   cookieGet: (url: string) => Promise<string | null>;
   senderOrigin?: string | null;
   cache?: SessionCache;
+  signIn?: SignInAccess;
+}
+
+export type SignInAccess = Pick<
+  Oauth,
+  'tokenFor' | 'renew' | 'hasApp' | 'isSessionRefused' | 'rememberRefusedSession'
+>;
+
+export interface SfApiFetchTrace {
+  response: SfApiFetchResponse;
+  token: OauthToken | null;
 }
 
 // GUARD(test: extension/test/sf-session-resolution.test.ts::drops a candidate whose sid is for a DIFFERENT org): the session of another org would be used
@@ -195,7 +210,97 @@ function mergeFailures(
   return { ok: false, errors: [...fastPathFailure.errors, ...result.errors] };
 }
 
+const REFUSED_SESSION_CODE = 'INVALID_SESSION_ID';
+const SOAP_FAULT_CODE_PATTERN = /<(?:\w+:)?faultcode\b[^>]*>\s*(?:\w+:)?([A-Z_]+)\s*</i;
+
+function namesRefusedSession(error: SfApiFetchFailure['errors'][number]): boolean {
+  if (error.status === 401) {
+    return parseRestErrorDetails(error.errorText).some((d) => d.errorCode === REFUSED_SESSION_CODE);
+  }
+  if (!looksLikeSoapFault(error.errorText)) return false;
+  return SOAP_FAULT_CODE_PATTERN.exec(error.errorText)?.[1]?.toUpperCase() === REFUSED_SESSION_CODE;
+}
+
+function isRefusedSession(errors: SfApiFetchFailure['errors']): boolean {
+  return (
+    errors.some(namesRefusedSession) && errors.every((e) => e.status === 401 || namesRefusedSession(e))
+  );
+}
+
+function sameOrg(a: string, b: string): boolean {
+  return a.slice(0, 15) === b.slice(0, 15);
+}
+
+async function tokenFetch(
+  req: SfApiFetchRequest,
+  token: OauthToken,
+  deps: SfApiProxyDeps,
+  signIn: SignInAccess,
+): Promise<SfApiFetchTrace> {
+  const send = (current: OauthToken): Promise<SfApiFetchResponse> => {
+    const baseUrl = `https://${current.host}`;
+    return runOnce([baseUrl], new Map([[baseUrl, current.accessToken]]), req, deps.fetchImpl);
+  };
+  const first = await send(token);
+  if (first.ok || !isRefusedSession(first.errors)) return { response: first, token };
+  const renewed = await signIn.renew(token);
+  if (!renewed) return { response: { ...first, signIn: 'ended' }, token: null };
+  const second = await send(renewed);
+  if (second.ok || !isRefusedSession(second.errors)) return { response: second, token: renewed };
+  return { response: { ...second, signIn: 'ended' }, token: null };
+}
+
+export async function sfApiFetchTraced(
+  req: SfApiFetchRequest,
+  deps: SfApiProxyDeps,
+): Promise<SfApiFetchTrace> {
+  const signIn = deps.signIn;
+  let host: string | null = null;
+  let baseUrls: string[] = [];
+  try {
+    const originStr = req.targetOrigin ?? deps.senderOrigin ?? '';
+    host = mySalesforceHostname(new URL(originStr).hostname);
+    baseUrls = deriveBaseUrls(originStr);
+  } catch {
+    host = null;
+  }
+  const usable = typeof req.endpoint === 'string' && req.endpoint.startsWith('/');
+  if (!signIn || !host || !usable) return { response: await sessionFetch(req, deps), token: null };
+
+  const token = await signIn.tokenFor(host);
+  if (!token) {
+    const response = await sessionFetch(req, deps);
+    if (response.ok) return { response, token: null };
+    const refused = isRefusedSession(response.errors);
+    if (!refused && response.errors.length > 0) return { response, token: null };
+    const hasApp = await signIn.hasApp(host);
+    if (hasApp) return { response: { ...response, signIn: 'signed-out' }, token: null };
+    return { response: refused ? { ...response, signIn: 'not-set-up' } : response, token: null };
+  }
+
+  const sessionIds = [...(await fetchSids(baseUrls, deps.cookieGet)).values()];
+  const otherOrg = sessionIds.some((sid) => {
+    const org = orgIdFromSid(sid);
+    return org !== null && !sameOrg(org, token.orgId);
+  });
+  if (otherOrg) return { response: await sessionFetch(req, deps), token: null };
+
+  if (sessionIds.length > 0 && !(await signIn.isSessionRefused(host, sessionIds))) {
+    const response = await sessionFetch(req, deps);
+    if (response.ok || !isRefusedSession(response.errors)) return { response, token: null };
+    await signIn.rememberRefusedSession(host, sessionIds);
+  }
+  return tokenFetch(req, token, deps, signIn);
+}
+
 export async function sfApiFetch(
+  req: SfApiFetchRequest,
+  deps: SfApiProxyDeps,
+): Promise<SfApiFetchResponse> {
+  return (await sfApiFetchTraced(req, deps)).response;
+}
+
+async function sessionFetch(
   req: SfApiFetchRequest,
   deps: SfApiProxyDeps,
 ): Promise<SfApiFetchResponse> {

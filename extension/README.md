@@ -144,6 +144,59 @@ sfdt extension uninstall-host
 
 ---
 
+## Sign-in for orgs that refuse the browser session
+
+The extension works with the Salesforce session of your browser. An org can refuse that session for API calls. The usual
+cause is **API Access Control**, where an admin lets only approved apps use the API. Every tool then fails with
+`INVALID_SESSION_ID`, although you are logged in.
+
+For such an org the extension can sign in through an External Client App that an admin creates in that org. It is off until
+you add an app. The browser session stays first: the sign-in is used only when Salesforce refuses the session, or when the
+browser has no session for the org.
+
+### Set it up, once for each org
+
+Steps 2 to 6 need an admin of the org.
+
+1. Open the options of the extension and find **Sign-in for orgs that refuse the browser session**. Click **Copy** next to
+   the callback URL. It looks like `https://<extension id>.chromiumapp.org/oauth2`.
+2. In Salesforce Setup, type `External Client App Manager` into Quick Find and open it. Click **New External Client App**.
+3. Enter a name and a contact email. Leave **Distribution State** on **Local**.
+4. Open **API (Enable OAuth Settings)** and tick **Enable OAuth**. Paste the callback URL into **Callback URL**. Select the
+   scope **Manage user data via APIs (api)** and no other scope.
+5. Tick **Require Proof Key for Code Exchange (PKCE) extension for Supported Authorization Flows**. Untick **Require secret
+   for Web Server Flow**. Create the app.
+6. In the app, open **Settings**, then **OAuth Settings**, then **Consumer Key and Secret**, and copy the **Consumer Key**.
+   Salesforce may ask for a verification code first. Do not copy the secret: the extension never asks for it.
+7. In the options of the extension, enter the My Domain host of the org, for example `mycompany.my.salesforce.com`, and
+   paste the consumer key. Click **Add app**, then **Sign in**. A window of Chrome shows the login page of your org. Log in
+   and allow access.
+
+The options then show who is signed in. Salesforce says that a new app can take up to 30 minutes before it accepts a
+sign-in. In the **Policies** of the app an admin can limit who may use it. In an org with API Access Control the admin also
+has to allow this app for its users, like any other approved app.
+
+The names in steps 2 to 6 are those of Salesforce Help for External Client Apps in Winter '27 (API 68.0). They can differ
+in another release.
+
+### What it does and what it keeps
+
+- The token is kept in the memory of the browser only, and only the background worker of the extension can read it. No web
+  page gets it, and it is not written to disk. Closing the browser ends the sign-in; click **Sign in** again. While the
+  browser is logged in to the org, that needs no input.
+- The extension asks for the scope `api` only, for no refresh token and for no consumer secret.
+- A token that has expired is renewed without a window, as long as the browser is logged in to the org as the same user.
+  Otherwise the error says to sign in again.
+- **Sign out** revokes the token at Salesforce and removes it from the browser. **Remove** signs out and forgets the app.
+- The sign-in serves every tool in the same way, also the deploy and the retrieve in **Metadata Retrieve & Deploy** and the
+  event stream of **Event Monitor**.
+- Calls run as the user who signed in. The options show the name.
+- It is not offered for orgs behind Microsoft Defender for Cloud Apps (`.mcas.ms`).
+
+The decision and its limits are in `docs/adr/0046-extension-sign-in-through-an-external-client-app.md`.
+
+---
+
 ## Kill-switch (no Web Store re-review needed)
 
 Any feature can be disabled remotely. The extension reads `<project>/.sfdt/feature-flags.json` on every bridge ping; the entry there overrides the user's per-feature toggle.

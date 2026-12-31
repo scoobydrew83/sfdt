@@ -2,6 +2,7 @@ import { SalesforceBayeuxClient } from '@sfdt/flow-core';
 import type { BayeuxMessage } from '@sfdt/flow-core';
 import { mySalesforceHostname } from './hostname.js';
 import { SF_API_VERSION, isApiVersion } from './api-version.js';
+import { sfApiFetchTraced, type SessionCache, type SignInAccess } from './sf-api-proxy.js';
 
 export { SalesforceBayeuxClient };
 export type { BayeuxMessage };
@@ -11,6 +12,8 @@ export interface StreamProxyDeps {
   cookieGet: (url: string) => Promise<string | null>;
   senderOrigin?: string | null;
   isAllowedOrigin: (url: string) => boolean;
+  cache?: SessionCache;
+  signIn?: SignInAccess;
 }
 
 export interface StreamPort {
@@ -44,6 +47,17 @@ export async function resolveStreamSession(
     baseUrls = deriveBaseUrls(originStr);
   } catch {
     return null;
+  }
+  const host = mySalesforceHostname(new URL(originStr).hostname);
+  if (deps.signIn && host && (await deps.signIn.tokenFor(host))) {
+    const { response, token } = await sfApiFetchTraced(
+      { kind: 'json', method: 'GET', endpoint: `/services/data/${SF_API_VERSION}/`, targetOrigin: originStr },
+      { fetchImpl: deps.fetchImpl, cookieGet: deps.cookieGet, cache: deps.cache, signIn: deps.signIn },
+    );
+    if (!response.ok) return null;
+    if (token) return { baseUrl: response.baseUrl, sid: token.accessToken };
+    const raw = await deps.cookieGet(response.baseUrl);
+    return raw ? { baseUrl: response.baseUrl, sid: maybeDecodeSid(raw) } : null;
   }
   for (const baseUrl of baseUrls) {
     const raw = await deps.cookieGet(baseUrl);

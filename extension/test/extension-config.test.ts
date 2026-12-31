@@ -40,6 +40,30 @@ describe('extension build configuration', () => {
     expect(config.manifest.sidebar_action).toBeUndefined();
   });
 
+  it('U136: asks for the identity permission of the sign-in, and for no permission beyond the listed ones', () => {
+    expect(config.manifest.permissions).toEqual([
+      'storage',
+      'clipboardWrite',
+      'cookies',
+      'contextMenus',
+      'sidePanel',
+      'identity',
+    ]);
+    expect(config.manifest).not.toHaveProperty('oauth2');
+    expect(config.manifest).not.toHaveProperty('key');
+  });
+
+  it('U136: every permission of the manifest has its reason in the privacy policy and the store listing', () => {
+    const read = (file: string): string =>
+      readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');
+    const privacy = read('../PRIVACY.md');
+    const listing = read('../listing.md');
+    for (const permission of config.manifest.permissions) {
+      expect(privacy, permission).toContain(`| \`${permission}\` |`);
+      expect(listing, permission).toContain(`### ${permission}\n`);
+    }
+  });
+
   it('U148: has no build for another browser than Chrome', () => {
     const read = (file: string): string =>
       readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');

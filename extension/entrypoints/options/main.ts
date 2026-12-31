@@ -43,6 +43,7 @@ import { createRecordDeleteFeature } from '../../features/record-delete.js';
 import { createSoqlBulkDeleteFeature } from '../../features/soql-bulk-delete.js';
 import { createSoqlNlGenerateFeature } from '../../features/soql-nl-generate.js';
 import { BRIDGE_REQUIRED } from '../../lib/feature-defaults.js';
+import { buildSignInSection } from './sign-in-section.js';
 
 
 // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message declares a white-space rule): the advice under an org error would run into it
@@ -322,6 +323,12 @@ async function render(): Promise<void> {
   actions.appendChild(testStatus);
   bridgeSection.appendChild(actions);
   mainCol.appendChild(bridgeSection);
+
+  const signInSection = buildSignInSection({
+    send: (message) => chrome.runtime.sendMessage(message),
+    copy: (text) => navigator.clipboard.writeText(text),
+  });
+  mainCol.appendChild(signInSection);
 
   const shortcutsSection = el('section', { class: 'sfdt-card sfdt-card-section' });
   shortcutsSection.appendChild(el('h2', {}, 'Custom shortcuts'));
