@@ -877,6 +877,76 @@ describe('a sign-out while the store is read', () => {
   });
 });
 
+describe('a renewal that finishes while Remove or Save reads the app list', () => {
+  const OTHER_KEY = `${CLIENT_ID}.new`;
+
+  async function finishingDuringTheRead(change: (oauth: ReturnType<typeof createOauth>) => Promise<unknown>): Promise<{
+    w: World;
+    oauth: ReturnType<typeof createOauth>;
+    renewed: unknown;
+  }> {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    const gate = heldRequest(w, '/query');
+    const renewal = oauth.renew(old);
+    await gate.reached;
+    expect(tokenRequests(w)).toHaveLength(2);
+    const read = w.local.get;
+    let renewed: unknown = 'not finished';
+    w.local.get = async (key: string) => {
+      w.local.get = read;
+      gate.release();
+      renewed = await renewal;
+      return read(key);
+    };
+    await change(oauth);
+    expect(renewed).not.toBe('not finished');
+    return { w, oauth, renewed };
+  }
+
+  it('U147: Remove gives the waiting request nothing and leaves no token', async () => {
+    const { w, oauth, renewed } = await finishingDuringTheRead((oauth) => oauth.removeApp(HOST));
+    expect(renewed).toBeNull();
+    expect(w.session.data).toEqual({});
+    expect(await oauth.status()).toEqual([]);
+    expect(revoked(w)).toEqual(expect.arrayContaining([TOKEN_ONE, TOKEN_TWO]));
+  });
+
+  it('U147: Save of another consumer key gives the waiting request nothing and leaves no token', async () => {
+    const { w, oauth, renewed } = await finishingDuringTheRead((oauth) => oauth.saveApp(HOST, OTHER_KEY));
+    expect(renewed).toBeNull();
+    expect(w.session.data).toEqual({});
+    expect(await oauth.status()).toEqual([{ host: HOST, clientId: OTHER_KEY, signedIn: null }]);
+    expect(revoked(w)).toEqual(expect.arrayContaining([TOKEN_ONE, TOKEN_TWO]));
+  });
+
+  it('U147: Save of the same consumer key gives the waiting request nothing, and the sign-in stays', async () => {
+    const { w, oauth, renewed } = await finishingDuringTheRead((oauth) => oauth.saveApp(HOST, CLIENT_ID));
+    expect(renewed).toBeNull();
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_ONE);
+    expect(revoked(w)).toEqual([TOKEN_TWO]);
+    expect(await oauth.status()).toEqual([
+      { host: HOST, clientId: CLIENT_ID, signedIn: { username: 'admin@example.com', userId: USER_ID } },
+    ]);
+  });
+
+  it('U136: a sign-in window that is open while the same app is saved again says why it was cancelled', async () => {
+    const w = world();
+    const oauth = createOauth(w.deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    const gate = held(w);
+    const signIn = oauth.signIn(HOST);
+    await gate.reached;
+    expect(await oauth.saveApp(HOST, CLIENT_ID)).toEqual({ ok: true, host: HOST });
+    gate.release();
+    expect(await signIn).toEqual({
+      ok: false,
+      error: `The sign-in to ${HOST} was cancelled: its app was saved while it was running. Nothing was signed in.`,
+    });
+    expect(w.session.data).toEqual({});
+  });
+});
+
 describe('a redirect of an OAuth call', () => {
   it.each([
     ['the token exchange', '/services/oauth2/token'],

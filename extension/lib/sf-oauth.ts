@@ -446,6 +446,8 @@ export function createOauth(deps: OauthDeps): Oauth {
       if (!CLIENT_ID_PATTERN.test(clientId)) {
         return { ok: false, error: 'Enter the consumer key of the External Client App, without spaces.' };
       }
+      // GUARD(test: extension/test/sf-oauth.test.ts::U147: Save of another consumer key gives the waiting request nothing and leaves no token): the stored key is not known before the read, and a renewal that finishes during it would hand out a token of the old app
+      endSignIn(host, 'its app was saved');
       const apps = await readApps();
       const replaced = !!apps[host] && apps[host]!.clientId !== clientId;
       apps[host] = { clientId };
@@ -459,6 +461,8 @@ export function createOauth(deps: OauthDeps): Oauth {
     async removeApp(hostInput) {
       const host = normalizeMyDomainHost(hostInput);
       if (!host) return noSuchHost;
+      // GUARD(test: extension/test/sf-oauth.test.ts::U147: Remove gives the waiting request nothing and leaves no token): a renewal that finishes during the read below would hand out a token of the app that is going away
+      endSignIn(host, 'its app was removed');
       const apps = await readApps();
       delete apps[host];
       // GUARD(test: extension/test/sf-oauth.test.ts::U136: a sign-in that comes while Remove waits for Salesforce finds no app): an await between the end of the sign-in and the removal lets a sign-in start for an app that is going away
