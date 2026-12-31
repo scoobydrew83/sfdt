@@ -107,6 +107,24 @@ describe('sfdt retrofit --pull-request', () => {
     expect(remoteFiles()).toContain('.forceignore');
   });
 
+  it.each(['.forceignore', 'sfdx-project.json', '.ForceIgnore'])('G10: never commits what a link named %s leads to, with the project root as the package directory', (name) => {
+    const settings = { packageDirectories: [{ path: '.', default: true }], sourceApiVersion: '68.0' };
+    const outside = path.join(project.root, 'outside');
+    fs.writeFileSync(outside, name === 'sfdx-project.json' ? JSON.stringify({ ...settings, note: 'SECRET' }) : '# SECRET\n');
+    project.write('sfdx-project.json', JSON.stringify(settings));
+    fs.rmSync(path.join(project.dir, name), { force: true });
+    fs.symlinkSync(outside, path.join(project.dir, name));
+    project.git('add', '-A');
+    project.git('commit', '-q', '-m', 'link');
+    project.git('push', '-q', 'origin', 'main');
+    const { code, message } = retrofit();
+    expect(code, message).toBe(0);
+    const changed = project.remoteGit('diff', '--name-only', 'main', BRANCH).split('\n');
+    expect(changed.some((file) => file.endsWith('classes/Alpha.cls'))).toBe(true);
+    expect(changed.filter((file) => !file.includes('classes/'))).toEqual([]);
+    expect(project.remoteGit('show', `${BRANCH}:${name}`)).toBe(outside);
+  });
+
   it('G10: names the open pull request when the org went back to what the branch holds', () => {
     project.write(`${SOURCE}/classes/.gitkeep`, '');
     project.git('add', '-A');

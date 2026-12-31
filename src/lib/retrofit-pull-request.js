@@ -88,6 +88,9 @@ async function checkOutCopy({ git, cwd, head, stagePaths }) {
     await fs.rm(path.join(work, 'sfdx-project.json'), { force: true });
     await fs.copyFile(path.join(project, 'sfdx-project.json'), path.join(work, 'sfdx-project.json'));
     await applyForceIgnore({ ignore, folder, copy, work, placeOf });
+    // GUARD(test: test/integration/retrofit-pull-request.test.js::G10: never commits what a link named): the files placed above can hold the content of a file outside the repository, and the commit would publish it
+    const replaced = await inCopy.must(failed, ['diff-files', '--name-only', '-z'], { env });
+    await inCopy.must(failed, ['update-index', '--skip-worktree', '-z', '--stdin'], { env, input: replaced });
     return { work, env, sf: (args, options) => sfIn(work, args, options), close: remove };
   } catch (err) {
     await remove();
