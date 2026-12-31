@@ -151,6 +151,47 @@ describe('the sign-in section of the options page', () => {
     expect(section.querySelector('[role="status"]')!.className).toContain('sfdt-warn');
   });
 
+  it('U136: says so when Salesforce did not confirm the revoke after another consumer key was saved', async () => {
+    const { section } = start([{ host: HOST, clientId: CLIENT_ID, signedIn: { username: 'admin@example.com', userId: '005' } }], {
+      signInSaveApp: { ok: true, host: HOST, wasSignedIn: true, revoked: false },
+    });
+    await settle();
+    section.querySelector<HTMLInputElement>('input[aria-label="My Domain host"]')!.value = HOST;
+    section.querySelector<HTMLInputElement>('input[aria-label="Consumer key"]')!.value = `${CLIENT_ID}.new`;
+    button(section, 'Add app').click();
+    await settle();
+    await settle();
+    expect(status(section)).toMatch(/consumer key .* was saved/);
+    expect(status(section)).toMatch(/removed here/);
+    expect(status(section)).toMatch(/revoke .* failed/);
+    expect(section.querySelector('[role="status"]')!.className).toContain('sfdt-warn');
+  });
+
+  it('U136: says so when Salesforce did not confirm the revoke after an app was removed', async () => {
+    const { section } = start([{ host: HOST, clientId: CLIENT_ID, signedIn: { username: 'admin@example.com', userId: '005' } }], {
+      signInRemoveApp: { ok: true, host: HOST, wasSignedIn: true, revoked: false },
+    });
+    await settle();
+    button(section, 'Remove').click();
+    await settle();
+    await settle();
+    expect(status(section)).toMatch(/app and the token .* were removed here/);
+    expect(status(section)).toMatch(/revoke .* failed/);
+    expect(section.querySelector('[role="status"]')!.className).toContain('sfdt-warn');
+  });
+
+  it('U136: an app that is added where no sign-in ended says only that it was added', async () => {
+    const { section } = start([], { signInSaveApp: { ok: true, host: HOST, wasSignedIn: false, revoked: false } });
+    await settle();
+    section.querySelector<HTMLInputElement>('input[aria-label="My Domain host"]')!.value = HOST;
+    section.querySelector<HTMLInputElement>('input[aria-label="Consumer key"]')!.value = CLIENT_ID;
+    button(section, 'Add app').click();
+    await settle();
+    await settle();
+    expect(status(section)).toMatch(/App added for acme\.my\.salesforce\.com/);
+    expect(section.querySelector('[role="status"]')!.className).toContain('sfdt-ok');
+  });
+
   it('U136: removes an app through the worker', async () => {
     const { section, send, state } = start([{ host: HOST, clientId: CLIENT_ID, signedIn: null }], {
       signInRemoveApp: { ok: true, host: HOST, wasSignedIn: false, revoked: false },

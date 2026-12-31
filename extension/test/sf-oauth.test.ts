@@ -121,7 +121,7 @@ const everythingStored = (w: World): string => JSON.stringify([w.local.data, w.s
 
 async function signedIn(w: World = world()): Promise<{ w: World; oauth: ReturnType<typeof createOauth> }> {
   const oauth = createOauth(w.deps);
-  expect(await oauth.saveApp(HOST, CLIENT_ID)).toEqual({ ok: true, host: HOST });
+  expect(await oauth.saveApp(HOST, CLIENT_ID)).toEqual({ ok: true, host: HOST, wasSignedIn: false, revoked: false });
   expect(await oauth.signIn(HOST)).toMatchObject({ ok: true });
   return { w, oauth };
 }
@@ -258,6 +258,8 @@ describe('an app for an org', () => {
     expect(await oauth.saveApp('https://ACME.lightning.force.com/lightning/page/home', ` ${CLIENT_ID} `)).toEqual({
       ok: true,
       host: HOST,
+      wasSignedIn: false,
+      revoked: false,
     });
     expect(w.local.data).toEqual({ 'sfdt.signInApps': { [HOST]: { clientId: CLIENT_ID } } });
     expect(w.session.data).toEqual({});
@@ -838,7 +840,7 @@ describe('a sign-out while a flow runs', () => {
     await revoke.reached;
     expect(await oauth.signIn(HOST)).toMatchObject({ ok: true });
     revoke.release();
-    expect(await saving).toEqual({ ok: true, host: HOST });
+    expect(await saving).toEqual({ ok: true, host: HOST, wasSignedIn: true, revoked: true });
     expect(w.launches.map((l) => l.url.searchParams.get('client_id'))).toEqual([CLIENT_ID, OTHER_KEY]);
     expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_TWO);
   });
@@ -964,7 +966,7 @@ describe('a renewal that finishes while Remove or Save reads the app list', () =
     const gate = held(w);
     const signIn = oauth.signIn(HOST);
     await gate.reached;
-    expect(await oauth.saveApp(HOST, CLIENT_ID)).toEqual({ ok: true, host: HOST });
+    expect(await oauth.saveApp(HOST, CLIENT_ID)).toEqual({ ok: true, host: HOST, wasSignedIn: false, revoked: false });
     gate.release();
     expect(await signIn).toMatchObject({ ok: true, username: 'admin@example.com' });
     expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_ONE);
@@ -1228,10 +1230,25 @@ describe('signing out', () => {
 
   it('U136: another consumer key for the org ends the sign-in of the old app', async () => {
     const { w, oauth } = await signedIn();
-    await oauth.saveApp(HOST, `${CLIENT_ID}.new`);
+    expect(await oauth.saveApp(HOST, `${CLIENT_ID}.new`)).toEqual({ ok: true, host: HOST, wasSignedIn: true, revoked: true });
     expect(w.session.data).toEqual({});
-    expect(w.requests.some((r) => r.url.includes('/revoke'))).toBe(true);
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
     expect(await oauth.status()).toEqual([{ host: HOST, clientId: `${CLIENT_ID}.new`, signedIn: null }]);
+  });
+
+  it('U136: another consumer key says so when Salesforce did not confirm the revoke of the old token', async () => {
+    const { w, oauth } = await signedIn();
+    w.revokeStatus = 400;
+    expect(await oauth.saveApp(HOST, `${CLIENT_ID}.new`)).toEqual({ ok: true, host: HOST, wasSignedIn: true, revoked: false });
+    expect(w.session.data).toEqual({});
+  });
+
+  it('U136: another consumer key for an org that was not signed in has no revoke to report', async () => {
+    const w = world();
+    const oauth = createOauth(w.deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    expect(await oauth.saveApp(HOST, `${CLIENT_ID}.new`)).toEqual({ ok: true, host: HOST, wasSignedIn: false, revoked: false });
+    expect(w.requests).toEqual([]);
   });
 
   it('U136: saving the same app again keeps the sign-in and writes nothing to a store', async () => {
@@ -1240,7 +1257,7 @@ describe('signing out', () => {
     w.local.set = async () => void written.push('settings');
     w.session.set = async () => void written.push('session');
     w.session.remove = async () => void written.push('session');
-    expect(await oauth.saveApp(HOST, CLIENT_ID)).toEqual({ ok: true, host: HOST });
+    expect(await oauth.saveApp(HOST, CLIENT_ID)).toEqual({ ok: true, host: HOST, wasSignedIn: false, revoked: false });
     expect(written).toEqual([]);
     expect(revoked(w)).toEqual([]);
     expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_ONE);

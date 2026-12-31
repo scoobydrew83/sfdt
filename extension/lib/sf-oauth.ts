@@ -35,7 +35,6 @@ export interface OauthFailure {
   error: string;
 }
 
-export type SaveAppResult = { ok: true; host: string } | OauthFailure;
 export type SignInResult = { ok: true; host: string; username: string; userId: string } | OauthFailure;
 export type SignOutResult = { ok: true; host: string; wasSignedIn: boolean; revoked: boolean } | OauthFailure;
 
@@ -53,7 +52,7 @@ export interface Oauth {
   redirectUrl(): string;
   status(): Promise<OauthStatusEntry[]>;
   hasApp(host: string): Promise<boolean>;
-  saveApp(host: unknown, clientId: unknown): Promise<SaveAppResult>;
+  saveApp(host: unknown, clientId: unknown): Promise<SignOutResult>;
   removeApp(host: unknown): Promise<SignOutResult>;
   signIn(host: unknown): Promise<SignInResult>;
   signOut(host: unknown): Promise<SignOutResult>;
@@ -484,16 +483,16 @@ export function createOauth(deps: OauthDeps): Oauth {
       } catch {
         return appsNotRead;
       }
+      const nothingEnded: SignOutResult = { ok: true, host, wasSignedIn: false, revoked: false };
       const stored = apps[host]?.clientId;
-      if (stored === clientId) return { ok: true, host };
+      if (stored === clientId) return nothingEnded;
       apps[host] = { clientId };
       // GUARD(test: extension/test/sf-oauth.test.ts::U136: a sign-in that comes while another consumer key is saved uses the new key): an await between the end of the old sign-in and the save lets a sign-in start with the old key
       const ending = stored
         ? endSignIn(host, 'another consumer key was saved').then((ended) => revokeEnded(host, ended))
         : null;
       await deps.local.set({ [SIGN_IN_APPS_KEY]: apps });
-      const ended = await ending;
-      return ended && !ended.ok ? ended : { ok: true, host };
+      return (await ending) ?? nothingEnded;
     },
 
     async removeApp(hostInput) {

@@ -83,7 +83,12 @@ export function buildSignInSection(deps: SignInSectionDeps): HTMLElement {
       void act(addButton, 'Adding…', { action: 'signInSaveApp', host: hostInput.value, clientId: keyInput.value }, (reply) => {
         hostInput.value = '';
         keyInput.value = '';
-        say('ok', `App added for ${reply.host ?? 'the org'}. Click Sign in to use it.`);
+        const org = reply.host ?? 'the org';
+        sayEnded(
+          reply,
+          `App added for ${org}. Click Sign in to use it.`,
+          `The new consumer key for ${org} was saved and the token of the old app was removed here`,
+        );
       }),
   });
   form.append(hostInput, keyInput, addButton);
@@ -98,6 +103,17 @@ export function buildSignInSection(deps: SignInSectionDeps): HTMLElement {
     status.className = `sfdt-callout sfdt-${tone}`;
     status.textContent = text;
     status.hidden = false;
+  }
+
+  function sayEnded(reply: WorkerReply, done: string, removedHere: string): void {
+    if (reply.wasSignedIn && !reply.revoked) {
+      say(
+        'warn',
+        `${removedHere}, but the revoke call to Salesforce failed. Salesforce may accept the token until its session ends.`,
+      );
+    } else {
+      say('ok', done);
+    }
   }
 
   let busy = false;
@@ -148,16 +164,9 @@ export function buildSignInSection(deps: SignInSectionDeps): HTMLElement {
           small: true,
           doc,
           onClick: () =>
-            void act(signOut, 'Signing out…', { action: 'signInEnd', host: app.host }, (reply) => {
-              if (reply.wasSignedIn && !reply.revoked) {
-                say(
-                  'warn',
-                  `The token for ${app.host} was removed here, but the revoke call to Salesforce failed. Salesforce may accept the token until its session ends.`,
-                );
-              } else {
-                say('ok', `Signed out of ${app.host}.`);
-              }
-            }),
+            void act(signOut, 'Signing out…', { action: 'signInEnd', host: app.host }, (reply) =>
+              sayEnded(reply, `Signed out of ${app.host}.`, `The token for ${app.host} was removed here`),
+            ),
         });
         actions.appendChild(signOut);
       } else {
@@ -181,16 +190,13 @@ export function buildSignInSection(deps: SignInSectionDeps): HTMLElement {
         title: `Remove the app for ${app.host}`,
         doc,
         onClick: () =>
-          void act(remove, 'Removing…', { action: 'signInRemoveApp', host: app.host }, (reply) => {
-            if (reply.wasSignedIn && !reply.revoked) {
-              say(
-                'warn',
-                `The app and the token for ${app.host} were removed here, but the revoke call to Salesforce failed. Salesforce may accept the token until its session ends.`,
-              );
-            } else {
-              say('ok', `Removed the app for ${app.host}.`);
-            }
-          }),
+          void act(remove, 'Removing…', { action: 'signInRemoveApp', host: app.host }, (reply) =>
+            sayEnded(
+              reply,
+              `Removed the app for ${app.host}.`,
+              `The app and the token for ${app.host} were removed here`,
+            ),
+          ),
       });
       actions.appendChild(remove);
       row.append(text, actions);

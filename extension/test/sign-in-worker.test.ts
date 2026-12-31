@@ -140,6 +140,8 @@ async function signedIn(): Promise<void> {
   expect(await send({ action: 'signInSaveApp', host: HOST, clientId: CLIENT_ID }, OPTIONS_PAGE)).toEqual({
     ok: true,
     host: HOST,
+    wasSignedIn: false,
+    revoked: false,
   });
   expect(await send({ action: 'signInStart', host: HOST }, OPTIONS_PAGE)).toMatchObject({ ok: true });
 }
@@ -220,7 +222,7 @@ describe('the sign-in through the worker', () => {
       await send({ action: 'signInStart', host: HOST }, OPTIONS_PAGE),
       await send({ action: 'signInStatus' }, OPTIONS_PAGE),
     ];
-    expect(replies[0]).toEqual({ ok: true, host: HOST });
+    expect(replies[0]).toEqual({ ok: true, host: HOST, wasSignedIn: false, revoked: false });
     expect(replies[1]).toEqual({ ok: true, host: HOST, username: 'admin@example.com', userId: USER_ID });
     expect(replies[2]).toEqual({
       ok: true,
