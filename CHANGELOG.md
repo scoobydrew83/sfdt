@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-31
+
+Ships with `@sfdt/flow-core` 0.17.3, `@sfdt/plugin` 0.33.0, the Chrome extension 0.21.0 and the VS Code
+extension 0.10.0.
+
 ### Added
 
 - **A git history of an org** (G10): `sfdt monitor backup --commit` records the backup on a branch of its own
@@ -122,6 +127,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Chrome extension: the Firefox build** (U148). It was never published, and the bridge of `sfdt ui` never
   accepted a Firefox extension. Nothing changes in Chrome.
+
+### Security
+
+- Updated `js-yaml` to 4.3.3, without GHSA-2xrw-5p2q-h55j (high: a crafted YAML file can use up the memory and end
+  the process). sfdt reads the `code-analyzer.yml` of a project with it.
 
 ## [0.32.1] - 2026-12-29
 

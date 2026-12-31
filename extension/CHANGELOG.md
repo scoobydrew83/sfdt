@@ -4,6 +4,11 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-31
+
+Works with `@sfdt/cli` 0.27.0 or later. Activating, deactivating, deploying and rolling back a flow
+through `sfdt ui` needs `@sfdt/cli` 0.30.0 or later, which speaks bridge protocol 1.5.
+
 ### Added
 
 - **Sign-in for orgs that refuse the browser session** (U136, U147, U047). An org with API Access Control lets only
