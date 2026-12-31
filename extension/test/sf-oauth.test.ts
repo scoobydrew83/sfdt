@@ -1171,6 +1171,75 @@ describe('signing out', () => {
   });
 });
 
+describe('a store that fails while the sign-in is changed', () => {
+  const OTHER_KEY = `${CLIENT_ID}.new`;
+  const notRemoved = { ok: false, error: expect.stringMatching(/could not be removed from the store/) };
+  const notRead = { ok: false, error: expect.stringMatching(/could not be read.*nothing was changed/) };
+  const signedInStatus = [
+    { host: HOST, clientId: CLIENT_ID, signedIn: { username: 'admin@example.com', userId: USER_ID } },
+  ];
+
+  function removalFails(w: World): void {
+    w.session.remove = async () => {
+      throw new Error(`remove failed for ${TOKEN_ONE}`);
+    };
+  }
+
+  function readFailsOnce(w: World): void {
+    const read = w.local.get;
+    w.local.get = async () => {
+      w.local.get = read;
+      throw new Error('get failed');
+    };
+  }
+
+  it('U136: Sign out that cannot remove the token does not say that it worked', async () => {
+    const { w, oauth } = await signedIn();
+    removalFails(w);
+    const reply = await oauth.signOut(HOST);
+    expect(reply).toEqual(notRemoved);
+    expect(JSON.stringify(reply)).not.toContain('TOKEN-');
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+    expect(await oauth.status()).toEqual(signedInStatus);
+  });
+
+  it('U136: Remove that cannot remove the token does not say that it worked', async () => {
+    const { w, oauth } = await signedIn();
+    removalFails(w);
+    const reply = await oauth.removeApp(HOST);
+    expect(reply).toEqual(notRemoved);
+    expect(JSON.stringify(reply)).not.toContain('TOKEN-');
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+  });
+
+  it('U136: another consumer key whose old token cannot be removed does not say that it worked', async () => {
+    const { w, oauth } = await signedIn();
+    removalFails(w);
+    expect(await oauth.saveApp(HOST, OTHER_KEY)).toEqual(notRemoved);
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+  });
+
+  it('U136: Save for one org while the app list cannot be read keeps the apps of the other orgs', async () => {
+    const { w, oauth } = await signedIn();
+    readFailsOnce(w);
+    expect(await oauth.saveApp('beta.my.salesforce.com', CLIENT_ID)).toEqual(notRead);
+    expect(w.local.data).toEqual({ 'sfdt.signInApps': { [HOST]: { clientId: CLIENT_ID } } });
+    expect(await oauth.status()).toEqual(signedInStatus);
+  });
+
+  it('U136: Remove while the app list cannot be read removes nothing and revokes nothing', async () => {
+    const { w, oauth } = await signedIn();
+    await oauth.saveApp('beta.my.salesforce.com', CLIENT_ID);
+    readFailsOnce(w);
+    expect(await oauth.removeApp('beta.my.salesforce.com')).toEqual(notRead);
+    readFailsOnce(w);
+    expect(await oauth.removeApp(HOST)).toEqual(notRead);
+    expect(Object.keys(w.local.data['sfdt.signInApps'] as object).sort()).toEqual([HOST, 'beta.my.salesforce.com'].sort());
+    expect(revoked(w)).toEqual([]);
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_ONE);
+  });
+});
+
 describe('what is in storage', () => {
   it('U147: a stored sign-in under the name of another host is not used', async () => {
     const w = world({

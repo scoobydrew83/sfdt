@@ -153,12 +153,15 @@ export function createOauth(deps: OauthDeps): Oauth {
   }
 
   async function readApps(): Promise<Record<string, { clientId: string }>> {
-    let stored: unknown;
     try {
-      stored = (await deps.local.get(SIGN_IN_APPS_KEY))?.[SIGN_IN_APPS_KEY];
+      return await storedApps();
     } catch {
       return {};
     }
+  }
+
+  async function storedApps(): Promise<Record<string, { clientId: string }>> {
+    const stored: unknown = (await deps.local.get(SIGN_IN_APPS_KEY))?.[SIGN_IN_APPS_KEY];
     const apps: Record<string, { clientId: string }> = {};
     if (!stored || typeof stored !== 'object') return apps;
     for (const [host, value] of Object.entries(stored as Record<string, unknown>)) {
@@ -186,11 +189,12 @@ export function createOauth(deps: OauthDeps): Oauth {
     return ended() ? null : token;
   }
 
-  async function drop(host: string): Promise<void> {
+  async function drop(host: string): Promise<boolean> {
     try {
       await deps.session.remove(`${TOKEN_KEY_PREFIX}${host}`);
+      return true;
     } catch {
-      return;
+      return false;
     }
   }
 
@@ -383,15 +387,26 @@ export function createOauth(deps: OauthDeps): Oauth {
     const reading = readToken(host);
     const dropping = drop(host);
     const token = await reading;
-    await dropping;
-    if (!token) return { ok: true, host, wasSignedIn: false, revoked: false };
-    return { ok: true, host, wasSignedIn: true, revoked: await revoke(host, token.accessToken) };
+    const dropped = await dropping;
+    const revoked = token ? await revoke(host, token.accessToken) : false;
+    if (!dropped) {
+      return {
+        ok: false,
+        error: `The sign-in for ${host} could not be removed from the store of the extension, so a token that is stored there stays. Try again, or close the browser: the store is emptied then.`,
+      };
+    }
+    return { ok: true, host, wasSignedIn: !!token, revoked };
   }
 
   async function fingerprint(sessionIds: string[]): Promise<string> {
     const digest = new Uint8Array(await deps.sha256([...sessionIds].sort().join('\n')));
     return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
   }
+
+  const appsNotRead: OauthFailure = {
+    ok: false,
+    error: 'The list of apps could not be read from the store of the extension, so nothing was changed. Try again.',
+  };
 
   const noSuchHost: OauthFailure = {
     ok: false,
@@ -448,14 +463,19 @@ export function createOauth(deps: OauthDeps): Oauth {
       }
       // GUARD(test: extension/test/sf-oauth.test.ts::U147: Save of another consumer key gives the waiting request nothing and leaves no token): the stored key is not known before the read, and a renewal that finishes during it would hand out a token of the old app
       endSignIn(host, 'its app was saved');
-      const apps = await readApps();
+      let apps: Record<string, { clientId: string }>;
+      try {
+        apps = await storedApps();
+      } catch {
+        return appsNotRead;
+      }
       const replaced = !!apps[host] && apps[host]!.clientId !== clientId;
       apps[host] = { clientId };
       // GUARD(test: extension/test/sf-oauth.test.ts::U136: a sign-in that comes while another consumer key is saved uses the new key): an await between the end of the old sign-in and the save lets a sign-in start with the old key
       const ending = replaced ? signOutHost(host, 'another consumer key was saved') : null;
       await deps.local.set({ [SIGN_IN_APPS_KEY]: apps });
-      await ending;
-      return { ok: true, host };
+      const ended = await ending;
+      return ended && !ended.ok ? ended : { ok: true, host };
     },
 
     async removeApp(hostInput) {
@@ -463,7 +483,12 @@ export function createOauth(deps: OauthDeps): Oauth {
       if (!host) return noSuchHost;
       // GUARD(test: extension/test/sf-oauth.test.ts::U147: Remove gives the waiting request nothing and leaves no token): a renewal that finishes during the read below would hand out a token of the app that is going away
       endSignIn(host, 'its app was removed');
-      const apps = await readApps();
+      let apps: Record<string, { clientId: string }>;
+      try {
+        apps = await storedApps();
+      } catch {
+        return appsNotRead;
+      }
       delete apps[host];
       // GUARD(test: extension/test/sf-oauth.test.ts::U136: a sign-in that comes while Remove waits for Salesforce finds no app): an await between the end of the sign-in and the removal lets a sign-in start for an app that is going away
       const ending = signOutHost(host, 'its app was removed');
