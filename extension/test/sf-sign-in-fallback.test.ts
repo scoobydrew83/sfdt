@@ -22,13 +22,27 @@ const EXPIRED_REST = JSON.stringify([{ message: 'Session expired or invalid', er
 const REFUSED_SOAP =
   '<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:sf="http://soap.sforce.com/2006/04/metadata"><soapenv:Body><soapenv:Fault><faultcode>sf:INVALID_SESSION_ID</faultcode><faultstring>INVALID_SESSION_ID: This session is not valid for use with the API</faultstring></soapenv:Fault></soapenv:Body></soapenv:Envelope>';
 
-function area(initial: Record<string, unknown> = {}) {
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function area(initial: Record<string, unknown> = {}, delay = 0) {
   const data: Record<string, unknown> = { ...initial };
+  const wait = async (): Promise<void> => {
+    if (delay > 0) await sleep(delay);
+  };
   return {
     data,
-    get: async (key: string) => ({ [key]: data[key] }),
-    set: async (items: Record<string, unknown>) => void Object.assign(data, items),
-    remove: async (key: string) => void delete data[key],
+    get: async (key: string) => {
+      await wait();
+      return { [key]: data[key] };
+    },
+    set: async (items: Record<string, unknown>) => {
+      await wait();
+      Object.assign(data, items);
+    },
+    remove: async (key: string) => {
+      await wait();
+      delete data[key];
+    },
   };
 }
 
@@ -62,13 +76,18 @@ const storedToken = (accessToken = TOKEN): OauthToken => ({
   username: 'admin@example.com',
 });
 
-function world(options: { app?: boolean; token?: boolean } = {}): World {
-  const { app = true, token = true } = options;
+interface StoreDelays {
+  local: number;
+  session: number;
+}
+
+function world(options: { app?: boolean; token?: boolean; delays?: StoreDelays } = {}): World {
+  const { app = true, token = true, delays = { local: 0, session: 0 } } = options;
   const w = {
     calls: [],
     cookies: { [API]: SID, [LIGHTNING]: SID },
-    local: area(app ? { [SIGN_IN_APPS_KEY]: { [HOST]: { clientId: '3MVG9TESTCONSUMERKEY' } } } : {}),
-    session: area(token ? { [`sfdtSignIn_${HOST}`]: storedToken() } : {}),
+    local: area(app ? { [SIGN_IN_APPS_KEY]: { [HOST]: { clientId: '3MVG9TESTCONSUMERKEY' } } } : {}, delays.local),
+    session: area(token ? { [`sfdtSignIn_${HOST}`]: storedToken() } : {}, delays.session),
     answer: (call: Call): Answer =>
       call.bearer === SID ? { status: 401, body: REFUSED_REST } : { status: 200, body: '{"records":[]}' },
   } as unknown as World;
@@ -392,6 +411,50 @@ describe('a sign-in that ends while a request is on its way', () => {
     expect(withSession(w).length).toBeGreaterThan(0);
     expect(withToken(w)).toEqual([]);
   });
+
+  const endings: Array<[string, (oauth: Oauth) => Promise<unknown>]> = [
+    ['Sign out', (oauth) => oauth.signOut(HOST)],
+    ['Remove', (oauth) => oauth.removeApp(HOST)],
+  ];
+  const speeds: Array<[string, StoreDelays]> = [
+    ['a slower settings store', { local: 25, session: 1 }],
+    ['a slower session store', { local: 1, session: 25 }],
+    ['stores of equal speed', { local: 5, session: 5 }],
+  ];
+
+  it.each(endings.flatMap(([name, end]) => speeds.map(([speed, delays]) => [name, speed, end, delays] as const)))(
+    'U147: %s while the session is tried, with %s: the token is not sent after the step that ends the sign-in',
+    async (_name, _speed, end, delays) => {
+      const w = world({ delays });
+      let removalSent = false;
+      const remove = w.session.remove;
+      w.session.remove = (key: string) => {
+        removalSent = true;
+        return remove(key);
+      };
+      const sentAfterTheStep: string[] = [];
+      const answer = w.fetchImpl as unknown as (input: string, init?: RequestInit) => Promise<Response>;
+      let ending: Promise<unknown> | null = null;
+      let removalSentWithTheCall = false;
+      w.fetchImpl = (async (input: string, init: RequestInit = {}) => {
+        const bearer = ((init.headers ?? {}) as Record<string, string>).Authorization;
+        if (bearer === `Bearer ${TOKEN}` && removalSent) sentAfterTheStep.push(new URL(input).pathname);
+        if (bearer === `Bearer ${SID}` && !ending) {
+          ending = end(w.oauth);
+          removalSentWithTheCall = removalSent;
+          await sleep(3);
+        }
+        return answer(input, init);
+      }) as unknown as typeof fetch;
+      const resp = await w.run({ method: 'POST', body: '{"Name":"x"}' });
+      expect(await ending).toMatchObject({ ok: true });
+      expect(withToken(w)).toEqual([]);
+      expect(removalSentWithTheCall).toBe(true);
+      expect(sentAfterTheStep).toEqual([]);
+      expect(resp).toMatchObject({ ok: false, signIn: 'signed-out' });
+      expect(w.session.data[`sfdtSignIn_${HOST}`]).toBeUndefined();
+    },
+  );
 
   it('U147: a renewal while the session is tried: the call goes out with the new token', async () => {
     const w = world();

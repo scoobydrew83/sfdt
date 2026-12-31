@@ -133,6 +133,11 @@ interface Ending {
 
 type EndedCheck = () => FlowError | null;
 
+interface Ended {
+  token: OauthToken | null;
+  dropped: boolean;
+}
+
 export function createOauth(deps: OauthDeps): Oauth {
   const flows = new Map<string, Flow>();
   const endings = new Map<string, Ending>();
@@ -148,7 +153,7 @@ export function createOauth(deps: OauthDeps): Oauth {
     };
   }
 
-  function endSignIn(host: string, what: string): void {
+  function countEnding(host: string, what: string): void {
     endings.set(host, { times: (endings.get(host)?.times ?? 0) + 1, what });
     flows.delete(host);
   }
@@ -383,21 +388,35 @@ export function createOauth(deps: OauthDeps): Oauth {
     }
   }
 
-  async function signOutHost(host: string, what: string): Promise<SignOutResult> {
-    // GUARD(test: extension/test/sf-oauth.test.ts::U147: a request that comes while Sign out waits for Salesforce finds no sign-in to renew): an await before the removal is sent lets a renewal read the token and start a flow that no sign-out cancels
-    endSignIn(host, what);
+  // GUARD(test: extension/test/sf-sign-in-fallback.test.ts::the token is not sent after the step that ends the sign-in): an await between the count and the removal lets a request read the token after the ending and send it
+  // GUARD(test: extension/test/sf-oauth.test.ts::U147: a request that comes while Sign out waits for Salesforce finds no sign-in to renew): an await before the removal is sent lets a renewal read the token and start a flow that no sign-out cancels
+  async function endSignIn(host: string, what: string): Promise<Ended> {
+    countEnding(host, what);
     const reading = readToken(host);
     const dropping = drop(host);
-    const token = await reading;
-    const dropped = await dropping;
-    const revoked = token ? await revoke(host, token.accessToken) : false;
-    if (!dropped) {
+    return { token: await reading, dropped: await dropping };
+  }
+
+  async function revokeEnded(host: string, ended: Ended): Promise<SignOutResult> {
+    const revoked = ended.token ? await revoke(host, ended.token.accessToken) : false;
+    if (!ended.dropped) {
       return {
         ok: false,
         error: `The sign-in for ${host} could not be removed from the store of the extension, so a token that is stored there stays. Try again, or close the browser: the store is emptied then.`,
       };
     }
-    return { ok: true, host, wasSignedIn: !!token, revoked };
+    return { ok: true, host, wasSignedIn: !!ended.token, revoked };
+  }
+
+  async function forgetApp(host: string): Promise<boolean> {
+    try {
+      const apps = await storedApps();
+      delete apps[host];
+      await deps.local.set({ [SIGN_IN_APPS_KEY]: apps });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function fingerprint(sessionIds: string[]): Promise<string> {
@@ -464,7 +483,7 @@ export function createOauth(deps: OauthDeps): Oauth {
         return { ok: false, error: 'Enter the consumer key of the External Client App, without spaces.' };
       }
       // GUARD(test: extension/test/sf-oauth.test.ts::U147: Save of another consumer key gives the waiting request nothing and leaves no token): the stored key is not known before the read, and a renewal that finishes during it would hand out a token of the old app
-      endSignIn(host, 'its app was saved');
+      countEnding(host, 'its app was saved');
       let apps: Record<string, { clientId: string }>;
       try {
         apps = await storedApps();
@@ -474,28 +493,28 @@ export function createOauth(deps: OauthDeps): Oauth {
       const replaced = !!apps[host] && apps[host]!.clientId !== clientId;
       apps[host] = { clientId };
       // GUARD(test: extension/test/sf-oauth.test.ts::U136: a sign-in that comes while another consumer key is saved uses the new key): an await between the end of the old sign-in and the save lets a sign-in start with the old key
-      const ending = replaced ? signOutHost(host, 'another consumer key was saved') : null;
+      const ending = replaced ? endSignIn(host, 'another consumer key was saved') : null;
       await deps.local.set({ [SIGN_IN_APPS_KEY]: apps });
-      const ended = await ending;
+      const ended = ending ? await revokeEnded(host, await ending) : null;
       return ended && !ended.ok ? ended : { ok: true, host };
     },
 
     async removeApp(hostInput) {
       const host = normalizeMyDomainHost(hostInput);
       if (!host) return noSuchHost;
-      // GUARD(test: extension/test/sf-oauth.test.ts::U147: Remove gives the waiting request nothing and leaves no token): a renewal that finishes during the read below would hand out a token of the app that is going away
-      endSignIn(host, 'its app was removed');
-      let apps: Record<string, { clientId: string }>;
-      try {
-        apps = await storedApps();
-      } catch {
-        return appsNotRead;
-      }
-      delete apps[host];
-      // GUARD(test: extension/test/sf-oauth.test.ts::U136: a sign-in that comes while Remove waits for Salesforce finds no app): an await between the end of the sign-in and the removal lets a sign-in start for an app that is going away
-      const ending = signOutHost(host, 'its app was removed');
-      await deps.local.set({ [SIGN_IN_APPS_KEY]: apps });
-      return ending;
+      const ended = await endSignIn(host, 'its app was removed');
+      const forgotten = ended.dropped && (await forgetApp(host));
+      // GUARD(test: extension/test/sf-oauth.test.ts::U136: a sign-in that comes while Remove waits for Salesforce finds no app): a revoke before the list is written lets a sign-in start for an app that is going away
+      const result = await revokeEnded(host, ended);
+      if (forgotten || !result.ok) return result;
+      const unrevoked =
+        result.wasSignedIn && !result.revoked
+          ? ' The revoke call to Salesforce failed too, so Salesforce may accept the token until its session ends.'
+          : '';
+      return {
+        ok: false,
+        error: `The sign-in for ${host} is ended, but its app is still in the list: the list of apps could not be changed in the store of the extension. Click Remove again.${unrevoked}`,
+      };
     },
 
     async signIn(hostInput) {
@@ -523,7 +542,7 @@ export function createOauth(deps: OauthDeps): Oauth {
     async signOut(hostInput) {
       const host = normalizeMyDomainHost(hostInput);
       if (!host) return noSuchHost;
-      return signOutHost(host, 'the org was signed out');
+      return revokeEnded(host, await endSignIn(host, 'the org was signed out'));
     },
 
     async renew(expired) {

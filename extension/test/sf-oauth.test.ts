@@ -1266,6 +1266,14 @@ describe('a store that fails while the sign-in is changed', () => {
     };
   }
 
+  function writeFailsOnce(w: World): void {
+    const write = w.local.set;
+    w.local.set = async () => {
+      w.local.set = write;
+      throw new Error('set failed');
+    };
+  }
+
   it('U136: Sign out that cannot remove the token does not say that it worked', async () => {
     const { w, oauth } = await signedIn();
     removalFails(w);
@@ -1276,13 +1284,19 @@ describe('a store that fails while the sign-in is changed', () => {
     expect(await oauth.status()).toEqual(signedInStatus);
   });
 
-  it('U136: Remove that cannot remove the token does not say that it worked', async () => {
+  it('U136: Remove that cannot remove the token does not say that it worked, and keeps the app to try again', async () => {
     const { w, oauth } = await signedIn();
+    const remove = w.session.remove;
     removalFails(w);
     const reply = await oauth.removeApp(HOST);
     expect(reply).toEqual(notRemoved);
     expect(JSON.stringify(reply)).not.toContain('TOKEN-');
     expect(revoked(w)).toEqual([TOKEN_ONE]);
+    expect(await oauth.status()).toEqual(signedInStatus);
+    w.session.remove = remove;
+    expect(await oauth.removeApp(HOST)).toMatchObject({ ok: true, wasSignedIn: true });
+    expect(await oauth.status()).toEqual([]);
+    expect(w.session.data).toEqual({});
   });
 
   it('U136: another consumer key whose old token cannot be removed does not say that it worked', async () => {
@@ -1300,16 +1314,35 @@ describe('a store that fails while the sign-in is changed', () => {
     expect(await oauth.status()).toEqual(signedInStatus);
   });
 
-  it('U136: Remove while the app list cannot be read removes nothing and revokes nothing', async () => {
+  it.each([
+    ['read', readFailsOnce],
+    ['written', writeFailsOnce],
+  ])('U136: Remove while the app list cannot be %s still ends the sign-in, and says that the app is left', async (_how, breakIt) => {
     const { w, oauth } = await signedIn();
     await oauth.saveApp('beta.my.salesforce.com', CLIENT_ID);
+    breakIt(w);
+    const reply = await oauth.removeApp(HOST);
+    expect(reply).toEqual({ ok: false, error: expect.stringMatching(/sign-in .* is ended, but its app is still in the list/) });
+    expect(JSON.stringify(reply)).not.toContain('TOKEN-');
+    expect(w.session.data).toEqual({});
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+    expect(await oauth.status()).toEqual([
+      { host: HOST, clientId: CLIENT_ID, signedIn: null },
+      { host: 'beta.my.salesforce.com', clientId: CLIENT_ID, signedIn: null },
+    ]);
+    expect(await oauth.removeApp(HOST)).toEqual({ ok: true, host: HOST, wasSignedIn: false, revoked: false });
+    expect((await oauth.status()).map((app) => app.host)).toEqual(['beta.my.salesforce.com']);
+  });
+
+  it('U136: Remove while the app list cannot be read says so when Salesforce did not confirm the revoke either', async () => {
+    const { w, oauth } = await signedIn();
+    w.revokeStatus = 400;
     readFailsOnce(w);
-    expect(await oauth.removeApp('beta.my.salesforce.com')).toEqual(notRead);
-    readFailsOnce(w);
-    expect(await oauth.removeApp(HOST)).toEqual(notRead);
-    expect(Object.keys(w.local.data['sfdt.signInApps'] as object).sort()).toEqual([HOST, 'beta.my.salesforce.com'].sort());
-    expect(revoked(w)).toEqual([]);
-    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_ONE);
+    expect(await oauth.removeApp(HOST)).toEqual({
+      ok: false,
+      error: expect.stringMatching(/still in the list.*revoke call to Salesforce failed/),
+    });
+    expect(w.session.data).toEqual({});
   });
 });
 
