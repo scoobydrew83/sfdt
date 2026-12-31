@@ -282,8 +282,8 @@
         "V15: npx vitest run -t \"V15:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"V15:\") runs at least one test and passes",
         "U127: npx vitest run -t \"U127:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U127:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-31, branch claude/build-x2-thin-wraps: verified at 80101ed by an independent verifier (round 6, pass on all 25 ids). Tests by title, all pass: U122 8, U124 6, U165 2, V14 15, V19 3, U123 8, U166 2, G21 103, U118 16, V13 2, U088 22, U090 14, U091 26, U089 14, U077 9, U078 24, U081 6, U039 4, U040 4, V04 20, U128 33, V15 5, U127 38; V07 and V09 by review: nothing user-facing removed. npm test 12993 passed. Live, Developer scratch org, API 68.0, Salesforce CLI 2.161.16: trace flags (user flags also with CLI 2.152.14), run levels, capture with signals, closed pipes and a closed terminal, package list identical to develop, bulk export, test runs, smoke, Code Analyzer 5.17.0 with threshold, selectors, hint rule and ApexGuru, scratch org with Dev Hub and edition. Not tried live: packages compare, scratch snapshot, source org and release, an export that times out, an engine that does not start. Details: issue #66."
     },
     {
       "id": "F-X3",
