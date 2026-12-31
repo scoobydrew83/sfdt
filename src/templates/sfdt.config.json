@@ -119,6 +119,9 @@
       "waitMinutes": 10
     }
   },
+  "quality": {
+    "severityThreshold": 0
+  },
   "soql": {
     "defaultLimit": 200,
     "maxLimit": 2000

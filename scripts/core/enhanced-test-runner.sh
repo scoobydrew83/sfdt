@@ -117,7 +117,7 @@ fi
 
 run_tests() {
     local with_coverage=$1
-    local args=("${TEST_ARGS[@]}" --target-org "$TARGET_ORG" --json --wait 20 --output-dir "$RESULTS_DIR/run_$TIMESTAMP")
+    local args=(--target-org "$TARGET_ORG" "${TEST_ARGS[@]}" --json --wait 20 --output-dir "$RESULTS_DIR/run_$TIMESTAMP")
     [[ "$with_coverage" == "true" ]] && args+=(--code-coverage)
 
     local sf_exit=0

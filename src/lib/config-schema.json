@@ -246,6 +246,13 @@
         }
       }
     },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "severityThreshold": { "type": "integer", "minimum": 0, "maximum": 5 }
+      }
+    },
     "soql": {
       "type": "object",
       "additionalProperties": false,

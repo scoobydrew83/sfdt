@@ -57,6 +57,15 @@ describe('sfdt quality --gate', () => {
     expect(runScript).not.toHaveBeenCalled();
   });
 
+  it('U088: the gate keeps its own default: quality.severityThreshold of the config belongs to the plain run', async () => {
+    loadConfig.mockResolvedValue({ _projectRoot: '/p', logDir: '/p/logs', defaultBranch: 'main', quality: { severityThreshold: 5 } });
+
+    await run(['--gate', '--json']);
+
+    expect(runQualityGate.mock.calls[0][1].severityThreshold).toBeUndefined();
+    expect(runScript).not.toHaveBeenCalled();
+  });
+
   it('passes --allow-registry-customizations to the gate', async () => {
     await run(['--gate', '--allow-registry-customizations', '--json']);
     expect(runQualityGate.mock.calls[0][1]).toMatchObject({ allowRegistryCustomizations: true, allowReplacements: false });

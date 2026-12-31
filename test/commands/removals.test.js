@@ -125,7 +125,7 @@ describe('removed: the legacy test runner, test analyzer and test stubs', () => 
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
-    loadConfig.mockResolvedValue({ _projectRoot: '/project', defaultOrg: 'dev', features: {} });
+    loadConfig.mockResolvedValue({ _projectRoot: tmp, defaultOrg: 'dev', features: {} });
     runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
   });
 

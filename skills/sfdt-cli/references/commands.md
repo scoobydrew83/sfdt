@@ -97,7 +97,7 @@ Run Apex tests with the enhanced test runner.
 
 Run code quality analysis and optionally generate an AI fix plan.
 
-**Usage**: `sfdt quality [--all] [--fix-plan] [options]`
+**Usage**: `sfdt quality [--all] [--severity-threshold <n>] [--rule-selector <selector>]... [--target <path>]... [--config-file <path>] [--fix-plan] [options]`
 
 **Options**:
 | Flag | Description |
@@ -105,11 +105,17 @@ Run code quality analysis and optionally generate an AI fix plan.
 | `--all` | Runs code-analyzer (same as the default) |
 | `--fix-plan` | Generate AI-powered fix plan grouped by severity |
 | `--include-fixes` | Ask Code Analyzer v5 for actionable fixes/suggestions (feeds the fix plan) |
-| `--api67` / `--test-hints` | Targeted readiness scans (user-mode API v67; `@IsTest(testFor=...)` hints); both support `--json` |
+| `--severity-threshold <n>` | Exit 1 on violations of this severity or worse (`1` Critical to `5` Info) and when the scan did not run. Default: `quality.severityThreshold` of the config, else none. (`--gate` has its own default, `3`) |
+| `--rule-selector <selector>` | Rules to run in place of the Recommended set (`pmd:Security`, `sfge`, a rule name); repeatable. No matching rule → SKIPPED |
+| `--target <path>` | Scan this path in place of the package directories; repeatable |
+| `--config-file <path>` | Code Analyzer config for this run; refused when it has a setting that could run code from the repository |
+| `--api67` / `--test-hints` | Targeted readiness scans (user-mode API v67; `@IsTest(testFor=...)` hints, by the PMD rule of Code Analyzer when it is installed, else by sfdt's own scanner; `scanner` in the output says which); both support `--json` |
+| `--apexguru` / `--skip-apexguru` / `--org <alias>` | Only, or without, the ApexGuru org-side check (`sf code-analyzer run --rule-selector apexguru --target-org`); advisory, `skipped` when it did not scan |
 | `--agent` | Non-interactive agent mode (don't block on the AI fix-plan session) |
 
 **Behavior**:
-- Default (no flags): runs `quality/code-analyzer.sh` only
+- Default (no flags): runs `quality/code-analyzer.sh` on every package directory, prints the violations per severity and stores the result in `logs/quality-latest.json` for the dashboard; then the advisory ApexGuru check
+- Without a threshold the exit code does not depend on the violations; a scan that did not run is SKIPPED, never clean
 - `--all`: runs code-analyzer (same as the default)
 - `--fix-plan`: takes accumulated output and generates AI fix plan (requires AI enabled)
 

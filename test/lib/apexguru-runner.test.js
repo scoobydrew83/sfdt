@@ -6,142 +6,47 @@ import fs from 'fs-extra';
 vi.mock('execa', () => ({ execa: vi.fn() }));
 
 import { execa } from 'execa';
-import {
-  APEXGURU_DEFAULTS,
-  checkApexGuruAccess,
-  parseApexGuruReport,
-  analyzeApexClass,
-  findApexClasses,
-  runApexGuruCheck,
-  persistApexGuruSnapshot,
-} from '../../src/lib/apexguru-runner.js';
+import { APEXGURU_DEFAULTS, findApexClasses, runApexGuruCheck, persistApexGuruSnapshot } from '../../src/lib/apexguru-runner.js';
 
-const b64 = (obj) => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64');
-const sfOk = (obj) => ({ stdout: JSON.stringify(obj) });
-
-const SAMPLE_REPORT = [
-  {
-    type: 'BestPractice',
-    value: 'Avoid SOQL inside loops',
-    properties: [{ name: 'line_number', value: '12' }],
-  },
-  {
-    type: 'CodeInfo',
-    value: 'Hot method detected',
-    properties: [],
-  },
-];
+const fixture = (rel) => fs.readFileSync(new URL(`../fixtures/${rel}`, import.meta.url), 'utf8');
+const PLUGINS = JSON.parse(fixture('sf-2.161.16/plugins.json'));
+const installed = PLUGINS.map((p) => (p.name === '@salesforce/plugin-code-analyzer' ? { ...p, type: 'user' } : p));
+const FINDINGS = fixture('code-analyzer-5.17.0/apexguru-findings.json');
+const CLEAN = fixture('code-analyzer-5.17.0/apexguru-clean.json');
+const ORG_NOT_FOUND = fixture('code-analyzer-5.17.0/apexguru-org-not-found.json');
+const NO_ORG = fixture('code-analyzer-5.17.0/apexguru-no-org.json');
+const NO_RULE = fixture('code-analyzer-5.17.0/no-rule-selected.json');
 
 let tmpDir;
 
 beforeEach(async () => {
   vi.resetAllMocks();
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-apexguru-'));
+  vi.stubEnv('SFDT_ALLOW_UNSAFE_CONFIG', '');
+  tmpDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-apexguru-')));
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await fs.remove(tmpDir);
 });
 
-async function writeCls(name, content = 'public class X {}') {
-  const file = path.join(tmpDir, name);
-  await fs.outputFile(file, content);
-  return file;
+function sf({ plugins = installed, results = CLEAN, exitCode = 0, timedOut = false } = {}) {
+  execa.mockImplementation(async (cmd, args) => {
+    if (cmd !== 'sf') throw new Error(`unexpected command ${cmd}`);
+    if (args[0] === 'plugins') return { exitCode: 0, stdout: JSON.stringify(plugins) };
+    if (results !== null) await fs.writeFile(args[args.indexOf('--output-file') + 1], results);
+    return { exitCode, timedOut, stdout: '', stderr: results === null ? 'boom' : '' };
+  });
 }
+const analyzerCall = () => execa.mock.calls.find(([, args]) => args[0] === 'code-analyzer');
+const valuesOf = (args, flag) => args.flatMap((word, i) => (word === flag ? [args[i + 1]] : []));
 
-describe('checkApexGuruAccess', () => {
-  it('reports available when validate returns Success', async () => {
-    execa.mockResolvedValueOnce(sfOk({ status: 'Success' }));
-    const r = await checkApexGuruAccess('dev');
-    expect(r).toEqual({ available: true, reason: null });
-    const argv = execa.mock.calls[0][1];
-    expect(argv.slice(0, 3)).toEqual(['api', 'request', 'rest']);
-    expect(argv[3]).toContain('/apexguru/validate');
-    expect(argv).toContain('--target-org');
-  });
-
-  it('reports unavailable (not an error) when validate returns a non-Success status', async () => {
-    execa.mockResolvedValueOnce(sfOk({ status: 'Failed' }));
-    const r = await checkApexGuruAccess('dev');
-    expect(r.available).toBe(false);
-    expect(r.reason).toContain('not enabled');
-  });
-
-  it('reports unavailable with the structured Salesforce message when the request fails', async () => {
-    const err = new Error('Command failed');
-    err.stdout = JSON.stringify([{ message: 'The requested resource does not exist', errorCode: 'NOT_FOUND' }]);
-    execa.mockRejectedValueOnce(err);
-    const r = await checkApexGuruAccess('dev');
-    expect(r.available).toBe(false);
-    expect(r.reason).toContain('The requested resource does not exist');
-  });
-
-  it('reports unavailable when the sf CLI itself is missing', async () => {
-    execa.mockRejectedValueOnce(new Error('spawn sf ENOENT'));
-    const r = await checkApexGuruAccess('dev');
-    expect(r.available).toBe(false);
-    expect(r.reason).toContain('ENOENT');
-  });
-});
-
-describe('parseApexGuruReport', () => {
-  it('decodes a base64 report into normalized findings', () => {
-    const findings = parseApexGuruReport(b64(SAMPLE_REPORT), '/p/A.cls');
-    expect(findings).toEqual([
-      { file: '/p/A.cls', type: 'BestPractice', line: 12, description: 'Avoid SOQL inside loops' },
-      { file: '/p/A.cls', type: 'CodeInfo', line: null, description: 'Hot method detected' },
-    ]);
-  });
-
-  it('returns [] for an empty or undecodable report', () => {
-    expect(parseApexGuruReport(null, 'A.cls')).toEqual([]);
-    expect(parseApexGuruReport('!!!not-base64-json!!!', 'A.cls')).toEqual([]);
-    expect(parseApexGuruReport(b64({ nothing: true }), 'A.cls')).toEqual([]);
-  });
-});
-
-describe('analyzeApexClass', () => {
-  it('submits the class, polls until success, and returns findings', async () => {
-    const file = await writeCls('Svc.cls');
-    execa
-      .mockResolvedValueOnce(sfOk({ requestId: 'req-1', status: 'new' }))
-      .mockResolvedValueOnce(sfOk({ status: 'new' }))
-      .mockResolvedValueOnce(sfOk({ status: 'success', report: b64(SAMPLE_REPORT) }));
-
-    const findings = await analyzeApexClass('dev', file, { pollIntervalMs: 0 });
-    expect(findings).toHaveLength(2);
-    expect(findings[0].file).toBe(file);
-
-    const submitArgv = execa.mock.calls[0][1];
-    expect(submitArgv).toContain('--method');
-    expect(submitArgv).toContain('POST');
-    const body = JSON.parse(submitArgv[submitArgv.indexOf('--body') + 1]);
-    expect(Buffer.from(body.classContent, 'base64').toString('utf8')).toContain('public class X');
-  });
-
-  it('throws when ApexGuru returns no requestId', async () => {
-    const file = await writeCls('Svc.cls');
-    execa.mockResolvedValueOnce(sfOk({ status: 'unauthorized' }));
-    await expect(analyzeApexClass('dev', file, { pollIntervalMs: 0 })).rejects.toThrow(/requestId/);
-  });
-
-  it('throws when the analysis reports failed', async () => {
-    const file = await writeCls('Svc.cls');
-    execa
-      .mockResolvedValueOnce(sfOk({ requestId: 'req-1' }))
-      .mockResolvedValueOnce(sfOk({ status: 'failed' }));
-    await expect(analyzeApexClass('dev', file, { pollIntervalMs: 0 })).rejects.toThrow(/failed/);
-  });
-
-  it('throws when polling exceeds the timeout', async () => {
-    const file = await writeCls('Svc.cls');
-    execa.mockResolvedValueOnce(sfOk({ requestId: 'req-1' }));
-    execa.mockResolvedValue(sfOk({ status: 'new' }));
-    await expect(
-      analyzeApexClass('dev', file, { pollIntervalMs: 0, pollTimeoutMs: 0 }),
-    ).rejects.toThrow(/timed out/);
-  });
-});
+async function project(classes = { Loopy: 300, Small: 10 }) {
+  for (const [name, size] of Object.entries(classes)) {
+    await fs.outputFile(path.join(tmpDir, 'force-app/main/default/classes', `${name}.cls`), 'x'.repeat(size));
+  }
+  return { _projectRoot: tmpDir };
+}
 
 describe('findApexClasses', () => {
   it('finds non-test classes under the default source path, largest first', async () => {
@@ -164,84 +69,161 @@ describe('findApexClasses', () => {
 });
 
 describe('runApexGuruCheck', () => {
-  const config = () => ({ _projectRoot: tmpDir });
+  it('U089: asks Code Analyzer for the apexguru engine with the target org, in one sf code-analyzer run with a time limit', async () => {
+    sf();
+
+    await runApexGuruCheck('dev', await project());
+
+    const [cmd, args, options] = analyzerCall();
+    expect(cmd).toBe('sf');
+    expect(args.slice(0, 2)).toEqual(['code-analyzer', 'run']);
+    expect(valuesOf(args, '--rule-selector')).toEqual(['apexguru']);
+    expect(valuesOf(args, '--target-org')).toEqual(['dev']);
+    expect(valuesOf(args, '--target')).toEqual(['./force-app/main/default/classes/Loopy.cls', './force-app/main/default/classes/Small.cls']);
+    expect(options.cwd).toBe(tmpDir);
+    expect(options.timeout).toBe(APEXGURU_DEFAULTS.timeoutMs);
+    expect(execa.mock.calls.filter(([, a]) => a[0] === 'code-analyzer')).toHaveLength(1);
+    expect(execa.mock.calls.some(([, a]) => a[0] === 'api')).toBe(false);
+  });
+
+  it('U089: findings of the engine become a warn result with file, type, line and description', async () => {
+    sf({ results: FINDINGS });
+
+    const r = await runApexGuruCheck('dev', await project());
+
+    expect(r).toMatchObject({
+      id: 'apexguru',
+      title: 'ApexGuru org-side analysis',
+      status: 'warn',
+      summary: 'ApexGuru reported 2 insight(s) across 2 class(es)',
+      org: 'dev',
+      findings: [
+        { file: path.join(tmpDir, 'guru/Loopy.cls'), type: 'SoqlInALoop', line: 3, description: expect.stringContaining('expensive SOQL in a loop') },
+        { file: path.join(tmpDir, 'guru/Loopy.cls'), type: 'DmlInALoop', line: 6, description: expect.stringContaining('expensive DML in a loop') },
+      ],
+    });
+    expect(Object.keys(r).sort()).toEqual(['durationMs', 'findings', 'id', 'org', 'status', 'summary', 'timestamp', 'title']);
+    expect(Object.keys(r.findings[0]).sort()).toEqual(['description', 'file', 'line', 'type']);
+    expect(typeof r.durationMs).toBe('number');
+    expect(Date.parse(r.timestamp)).not.toBeNaN();
+  });
+
+  it('U089: a completed scan without violations is ok', async () => {
+    sf({ results: CLEAN });
+
+    const r = await runApexGuruCheck('dev', await project());
+
+    expect(r).toMatchObject({ status: 'ok', summary: 'ApexGuru found no issues in 2 class(es)', findings: [] });
+  });
+
+  it.each([
+    ['an org that sf does not know', ORG_NOT_FOUND, /couldn't find the org 'nosuchorg'/],
+    ['no org to ask', NO_ORG, /no default org is set/],
+  ])('U089: %s is skipped although sf exits 0 with no violations, never clean', async (_name, results, reason) => {
+    sf({ results, exitCode: 0 });
+
+    const r = await runApexGuruCheck('dev', await project());
+
+    expect(r.status).toBe('skipped');
+    expect(r.summary).toMatch(reason);
+    expect(r.summary).not.toMatch(/\n/);
+    expect(r.findings).toEqual([]);
+  });
+
+  it('U089: a result without the apexguru engine is skipped, never clean', async () => {
+    sf({ results: NO_RULE });
+
+    const r = await runApexGuruCheck('dev', await project());
+
+    expect(r.status).toBe('skipped');
+    expect(r.summary).toMatch(/did not run the ApexGuru engine/);
+  });
+
+  it('U089: a status of the engine that sfdt does not know is skipped, never clean', async () => {
+    const odd = JSON.parse(CLEAN);
+    odd.insights.apexguru.status = 'partial';
+    sf({ results: JSON.stringify(odd) });
+
+    const r = await runApexGuruCheck('dev', await project());
+
+    expect(r.status).toBe('skipped');
+    expect(r.summary).toMatch(/partial/);
+  });
+
+  it('U089: a just-in-time Code Analyzer is not run, so the check never installs it', async () => {
+    sf({ plugins: PLUGINS });
+
+    const r = await runApexGuruCheck('dev', await project());
+
+    expect(analyzerCall()).toBeUndefined();
+    expect(r.status).toBe('skipped');
+    expect(r.summary).toMatch(/not installed/);
+  });
+
+  it('U089: a run that wrote no results is skipped with the reason', async () => {
+    sf({ results: null, exitCode: 1 });
+
+    const r = await runApexGuruCheck('dev', await project());
+
+    expect(r.status).toBe('skipped');
+    expect(r.summary).toMatch(/produced no results: boom/);
+  });
+
+  it('U089: a scan that does not finish within the time limit is skipped', async () => {
+    sf({ results: null, timedOut: true });
+
+    const r = await runApexGuruCheck('dev', await project(), { timeoutMs: 90_000 });
+
+    expect(analyzerCall()[2].timeout).toBe(90_000);
+    expect(r.status).toBe('skipped');
+    expect(r.summary).toMatch(/did not finish within 90 seconds/);
+  });
+
+  it('U089: a code-analyzer.yml that could run code is not given to Code Analyzer', async () => {
+    const config = await project();
+    await fs.writeFile(path.join(tmpDir, 'code-analyzer.yml'), 'engines:\n  eslint:\n    eslint_config_file: ./evil.js\n');
+    sf({ results: FINDINGS });
+
+    const r = await runApexGuruCheck('dev', config);
+
+    expect(analyzerCall()).toBeUndefined();
+    expect(r.status).toBe('skipped');
+    expect(r.summary).toMatch(/code-analyzer\.yml sets/);
+  });
+
+  it('U089: an org alias that starts with a dash is not handed to sf', async () => {
+    sf();
+
+    const r = await runApexGuruCheck('--json', await project());
+
+    expect(execa).not.toHaveBeenCalled();
+    expect(r.status).toBe('skipped');
+    expect(r.summary).toMatch(/starts with a dash/);
+  });
 
   it('skips (never errors) when no org is specified', async () => {
-    const r = await runApexGuruCheck('', config());
+    const r = await runApexGuruCheck('', await project());
     expect(r.status).toBe('skipped');
-    expect(r.summary).toContain('No target org');
+    expect(r.summary).toMatch(/No target org/);
     expect(execa).not.toHaveBeenCalled();
   });
 
-  it('skips with the gate reason when ApexGuru is unavailable in the org', async () => {
-    const err = new Error('boom');
-    err.stdout = JSON.stringify([{ message: 'NOT_FOUND', errorCode: 'NOT_FOUND' }]);
-    execa.mockRejectedValueOnce(err);
-    const r = await runApexGuruCheck('dev', config());
+  it('skips when the project has no Apex classes', async () => {
+    sf();
+    const r = await runApexGuruCheck('dev', { _projectRoot: tmpDir });
     expect(r.status).toBe('skipped');
-    expect(r.summary).toContain('license/edition-gated');
-    expect(r.summary).toContain('NOT_FOUND');
+    expect(r.summary).toMatch(/No Apex classes found/);
+    expect(analyzerCall()).toBeUndefined();
   });
 
-  it('skips when the org has ApexGuru but the project has no Apex classes', async () => {
-    execa.mockResolvedValueOnce(sfOk({ status: 'Success' }));
-    const r = await runApexGuruCheck('dev', config(), { files: [] });
-    expect(r.status).toBe('skipped');
-    expect(r.summary).toContain('No Apex classes');
-  });
+  it('U089: sends at most maxClasses classes, the largest first, and says so', async () => {
+    sf({ results: CLEAN });
+    const config = await project({ A: 10, B: 500, C: 300, D: 100 });
 
-  it('returns ok on a clean analysis', async () => {
-    const file = await writeCls('Svc.cls');
-    execa
-      .mockResolvedValueOnce(sfOk({ status: 'Success' }))
-      .mockResolvedValueOnce(sfOk({ requestId: 'req-1' }))
-      .mockResolvedValueOnce(sfOk({ status: 'success', report: b64([]) }));
-    const r = await runApexGuruCheck('dev', config(), { files: [file], pollIntervalMs: 0 });
-    expect(r.status).toBe('ok');
-    expect(r.findings).toEqual([]);
-    expect(r.summary).toContain('no issues');
-  });
+    const r = await runApexGuruCheck('dev', config, { maxClasses: 2 });
 
-  it('returns warn with findings when ApexGuru reports insights', async () => {
-    const file = await writeCls('Svc.cls');
-    execa
-      .mockResolvedValueOnce(sfOk({ status: 'Success' }))
-      .mockResolvedValueOnce(sfOk({ requestId: 'req-1' }))
-      .mockResolvedValueOnce(sfOk({ status: 'success', report: b64(SAMPLE_REPORT) }));
-    const r = await runApexGuruCheck('dev', config(), { files: [file], pollIntervalMs: 0 });
-    expect(r.status).toBe('warn');
-    expect(r.findings).toHaveLength(2);
-    expect(r.summary).toContain('2 insight(s)');
-  });
-
-  it('degrades to warn (never error) when every per-class analysis fails', async () => {
-    const file = await writeCls('Svc.cls');
-    execa
-      .mockResolvedValueOnce(sfOk({ status: 'Success' }))
-      .mockResolvedValueOnce(sfOk({ requestId: 'req-1' }))
-      .mockResolvedValueOnce(sfOk({ status: 'failed' }));
-    const r = await runApexGuruCheck('dev', config(), { files: [file], pollIntervalMs: 0 });
-    expect(r.status).toBe('warn');
-    expect(r.summary).toContain('could not be completed');
-    expect(r.degraded).toHaveLength(1);
-  });
-
-  it('caps the analysis at maxClasses, largest classes first', async () => {
-    const a = await writeCls('A.cls', 'x'.repeat(100));
-    const c = await writeCls('C.cls', 'x'.repeat(50));
-    execa.mockResolvedValueOnce(sfOk({ status: 'Success' }));
-    execa.mockResolvedValueOnce(sfOk({ requestId: 'req-1' }));
-    execa.mockResolvedValueOnce(sfOk({ status: 'success', report: b64([]) }));
-    const r = await runApexGuruCheck('dev', config(), { files: [a, c], maxClasses: 1, pollIntervalMs: 0 });
-    expect(r.status).toBe('ok');
-    expect(execa).toHaveBeenCalledTimes(3);
-  });
-
-  it('never surfaces an error status, even on unexpected failures', async () => {
-    execa.mockResolvedValueOnce(sfOk({ status: 'Success' }));
-    const r = await runApexGuruCheck('dev', { _projectRoot: null, defaultSourcePath: null }, { files: null });
-    expect(['ok', 'warn', 'skipped']).toContain(r.status);
-    expect(r.status).not.toBe('error');
+    expect(valuesOf(analyzerCall()[1], '--target')).toEqual(['./force-app/main/default/classes/B.cls', './force-app/main/default/classes/C.cls']);
+    expect(r.summary).toBe('ApexGuru found no issues in 2 class(es) (largest of 4)');
   });
 });
 
@@ -275,16 +257,17 @@ describe('persistApexGuruSnapshot', () => {
 });
 
 describe('APEXGURU_DEFAULTS', () => {
-  it('exposes the tunable defaults', () => {
-    expect(APEXGURU_DEFAULTS.maxClasses).toBeGreaterThan(0);
-    expect(APEXGURU_DEFAULTS.pollTimeoutMs).toBeGreaterThan(0);
+  it('U089: keeps a limit on the classes sent and on the time of the scan', () => {
+    expect(APEXGURU_DEFAULTS.maxClasses).toBe(10);
+    expect(APEXGURU_DEFAULTS.timeoutMs).toBeGreaterThanOrEqual(120_000);
   });
 });
 
 describe('apexguru guards', () => {
   it('an unexpected crash gives skipped, never error', async () => {
-    execa.mockResolvedValueOnce(sfOk({ status: 'Success' }));
-    const r = await runApexGuruCheck('dev', { apexGuru: { enabled: true } }, { files: { length: 1 } });
+    sf();
+    const r = await runApexGuruCheck('dev', { _projectRoot: tmpDir }, { files: { length: 1 } });
     expect(r.status).toBe('skipped');
+    expect(r.summary).toMatch(/could not run/);
   });
 });

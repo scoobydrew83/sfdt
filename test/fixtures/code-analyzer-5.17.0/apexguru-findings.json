@@ -1,0 +1,64 @@
+{
+  "violationCounts": {
+    "total": 2,
+    "sev1": 0,
+    "sev2": 2,
+    "sev3": 0,
+    "sev4": 0,
+    "sev5": 0
+  },
+  "versions": {
+    "code-analyzer": "0.54.0",
+    "apexguru": "0.44.0"
+  },
+  "violations": [
+    {
+      "rule": "SoqlInALoop",
+      "engine": "apexguru",
+      "severity": 2,
+      "tags": [
+        "apex-guru"
+      ],
+      "primaryLocationIndex": 0,
+      "locations": [
+        {
+          "file": "guru/Loopy.cls",
+          "startLine": 3,
+          "startColumn": 1,
+          "comment": "Loopy.go"
+        }
+      ],
+      "message": "You're calling an expensive SOQL in a loop, which can cause performance issues. Optimize your SOQL to call once and reuse the return value.",
+      "resources": [
+        "https://help.salesforce.com/s/articleView?id=xcloud.apexguru_antipattern_soql_in_loop.htm&type=5"
+      ]
+    },
+    {
+      "rule": "DmlInALoop",
+      "engine": "apexguru",
+      "severity": 2,
+      "tags": [
+        "apex-guru"
+      ],
+      "primaryLocationIndex": 0,
+      "locations": [
+        {
+          "file": "guru/Loopy.cls",
+          "startLine": 6,
+          "startColumn": 1,
+          "comment": "Loopy.go"
+        }
+      ],
+      "message": "You're calling an expensive DML in a loop, which can cause performance issues. Optimize your DML statement to call once.",
+      "resources": [
+        "https://help.salesforce.com/s/articleView?id=xcloud.apexguru_antipattern_dml_in_loop.htm&type=5"
+      ]
+    }
+  ],
+  "insights": {
+    "apexguru": {
+      "status": "completed",
+      "analysisMode": "static"
+    }
+  }
+}

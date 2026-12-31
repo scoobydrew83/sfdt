@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the run is below the threshold, and `--json` reports it as `coverage.threshold` and `coverage.belowThreshold`.
   The run does not fail on it.
 
+- **`sfdt quality` prints a severity summary, stores its result and can fail on a threshold** (U088): the plain
+  run prints the violations per severity and writes `logs/quality-latest.json` (with an archive copy and a row
+  in the run history), which the dashboard and `sfdt_quality` read. `--severity-threshold <n>`, or the new config
+  key `quality.severityThreshold` (off by default), makes the run exit 1 on a violation of that severity or
+  worse, and when the scan did not run. `--gate` keeps its own default and does not read the key.
+- **`sfdt quality --rule-selector`, `--target` and `--config-file`** (U091), handed to `sf code-analyzer run`.
+  `--config-file` goes through the same safety check as `code-analyzer.yml`. The MCP tool `sfdt_quality` takes
+  `ruleSelector` and `severityThreshold`.
+
 ### Deprecated
 
 - **`scripts/ops/smoke.sh`**: `sfdt smoke` no longer runs it. The script still works when called directly and
@@ -25,6 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sfdt quality` scans every package directory** (U091), not only the default source path. A package directory
+  that does not exist is named and left out. A scan in which no engine ran, such as one with a rule selector
+  that matches no rule, is SKIPPED and not a clean result. A Code Analyzer run that exits non-zero and wrote its
+  results is read as a scan with violations; it was read as skipped.
+- **`sfdt quality --test-hints` uses the PMD rule `ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation`** of
+  Code Analyzer (U090). sfdt's own scanner runs when Code Analyzer is not installed, its config is refused, the
+  run fails or it does not have the rule. The output says which one ran; `--json` adds `scanner` and
+  `scannerNote` to the fields it had.
+- **The ApexGuru check runs through Code Analyzer** (U089): `sf code-analyzer run --rule-selector apexguru
+  --target-org <org>`, with a time limit of five minutes, in place of sfdt's own REST calls. The snapshot
+  (`logs/apexguru-latest.json`), `--json`, `--apexguru`, `--skip-apexguru`, the limit of ten classes and "advisory,
+  never changes the exit code" are as before. It needs Code Analyzer v5 to be installed and never installs it; a
+  check that did not scan is `skipped`, never clean. A finding's `type` is now the name of the Code Analyzer rule,
+  and the `degraded` list of classes that could not be analysed is gone: one run scans all the classes or none.
 - **`sfdt smoke` runs the test engine of `sfdt test`** (U040) with `smokeTests.testClasses` and then checks
   `deployment.keyClasses`, in place of its own `sf apex run test` call in `scripts/ops/smoke.sh`. The `[PASS]`
   and `[FAIL]` lines, `--org`, `--dry-run`, `SFDT_SMOKE_TESTS` and the exit codes are as before. A smoke run

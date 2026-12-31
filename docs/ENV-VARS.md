@@ -36,6 +36,11 @@
 | `SFDT_NON_INTERACTIVE` | `"true"` when stdin is not a TTY or `options.interactive === false` |
 | `SFDT_PARALLEL_DELAY` | Not used any more. It was the pause between the parallel batches of `enhanced-test-runner.sh`, which now makes one `sf apex run test` call. Still set from `config.testConfig.parallelDelay`, so an existing config keeps loading; no script reads it |
 | `SFDT_DEFAULT_BRANCH` | `config.defaultBranch` (default: `"main"`); a user-exported env value wins. Used by `deployment-assistant.sh` for PR base branch |
+| `SFDT_SOURCE_DIRS` | The package directories of `sfdx-project.json`, project-relative, one per line (the default source path when there are none). `quality/code-analyzer.sh` scans each one that exists |
+| `SFDT_ANALYZER_SEVERITY_THRESHOLD` | `config.quality.severityThreshold` when it is 1 to 5, else empty; `sfdt quality --severity-threshold` sets it for one run. `quality/code-analyzer.sh` hands it to `sf code-analyzer run` and exits 1 when a violation is at that severity or worse, or when the scan did not run |
+| `SFDT_ANALYZER_RULE_SELECTOR` | Per-invocation: the selectors of `sfdt quality --rule-selector`, one per line. Blank otherwise, so an exported value does not change a run |
+| `SFDT_ANALYZER_TARGETS` | Per-invocation: the paths of `sfdt quality --target`, one per line, scanned in place of the package directories. Blank otherwise |
+| `SFDT_ANALYZER_CONFIG_FILE` | Per-invocation: the file of `sfdt quality --config-file`. `quality/code-analyzer.sh` refuses it when it has a setting that is not known to be safe. Blank otherwise |
 | `SFDT_SMOKE_TESTS` | The smoke test classes of one `sfdt smoke` run, comma-separated, when exported by the user: it wins over `config.smokeTests.testClasses`. `sfdt smoke` hands the classes to `enhanced-test-runner.sh` as `SFDT_TEST_CLASSES`; only the deprecated `ops/smoke.sh` still reads `SFDT_SMOKE_TESTS` itself |
 | `SFDT_TEST_COVERAGE` | Per-invocation: `false` makes `enhanced-test-runner.sh` run without `--code-coverage` when it does not ask (no terminal, or a whole-org level). `sfdt smoke` sets it |
 | `SFDT_ANALYZER_INCLUDE_FIXES` | Per-invocation: `"true"` from `quality --include-fixes`; `scripts/quality/code-analyzer.sh` adds `--include-fixes --include-suggestions` to the Code Analyzer v5 run |
