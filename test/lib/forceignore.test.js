@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { forceIgnoredDirectory } from '../../src/lib/forceignore.js';
+import { forceIgnoredFiles, forceIgnoredDirectory } from '../../src/lib/forceignore.js';
 
 let root;
 let project;
@@ -109,5 +109,13 @@ describe('forceIgnoredDirectory', () => {
     forceignore(GENERATED);
     expect(forceIgnoredDirectory(inProject('backups.dup', 'org-1'))).toMatchObject({ reason: 'reserved', part: 'backups.dup' });
     expect(forceIgnoredDirectory(inProject('package2-descriptor.json', 'org-1'))).toMatchObject({ reason: 'reserved' });
+  });
+
+  it('G10: says of a file whether the rules exclude it, on the path relative to the .forceignore', () => {
+    const at = inProject('monitoring-backup', 'org-1');
+    expect(forceIgnoredFiles(at)('classes/A.cls')).toBe(false);
+    forceignore('monitoring-backup/org-1/classes/A.cls\n**/fields/**\n**/C.cls/\n');
+    const excludes = forceIgnoredFiles(at);
+    expect(['classes/A.cls', 'classes/B.cls', 'classes/C.cls', 'objects/X/fields/Y.field-meta.xml'].map(excludes)).toEqual([true, false, true, true]);
   });
 });
