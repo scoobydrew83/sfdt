@@ -4,6 +4,12 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Removed
+
+- **The Firefox build** (U148). The manifest had a second form for Firefox that was never published or tested, and
+  the local bridge never accepted a Firefox extension. The `dev:firefox` and `build:firefox` scripts are gone. Nothing
+  changes in Chrome.
+
 ### Fixed
 
 - **Dependency Explorer says when a list is incomplete.** Salesforce returns at most 2,000 rows for each list and

@@ -103,6 +103,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The warning about SFDX auth URLs in CI says when the stored token ends** (#203): after 30 days without use for
   the Salesforce CLI's default app, or after one use for an app with Refresh Token Rotation.
 
+### Removed
+
+- **Chrome extension: the Firefox build** (U148). It was never published, and the bridge of `sfdt ui` never
+  accepted a Firefox extension. Nothing changes in Chrome.
+
 ## [0.32.1] - 2026-12-29
 
 ### Changed

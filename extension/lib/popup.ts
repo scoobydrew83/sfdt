@@ -8,7 +8,7 @@ export type DefaultSurface = 'modal' | 'panel';
 
 export interface PopupState {
   isSalesforceTab: boolean;
-  /** Whether `chrome.sidePanel` exists (Chrome yes, Firefox no) — gates the panel button. */
+  /** Whether `chrome.sidePanel` exists — gates the panel button. */
   hasSidePanel: boolean;
   /** The active tab's Salesforce host, or null on a non-Salesforce tab. */
   orgHost: string | null;
@@ -24,7 +24,7 @@ export interface PopupState {
 export interface PopupDeps {
   /** URL of the active tab (chrome.tabs.query in the entrypoint). */
   activeTabUrl: string | undefined;
-  /** Whether `chrome.sidePanel` exists in this browser (Chrome yes, Firefox no). */
+  /** Whether `chrome.sidePanel` exists in this browser. */
   hasSidePanel: boolean;
   /** User's preferred default tool surface (settings.defaultSurface). */
   defaultSurface: DefaultSurface;
@@ -229,7 +229,7 @@ export function renderPopup(
 
   const actions = doc.createElement('div');
   actions.className = 'sfdt-popup-actions';
-  // GUARD(test: extension/test/popup.test.ts::ignores the 'panel' preference on Firefox): Firefox has no side panel to open
+  // GUARD(test: extension/test/popup.test.ts::ignores the 'panel' preference without chrome.sidePanel): there is no side panel to open
   const panelPreferred = state.defaultSurface === 'panel' && state.hasSidePanel;
   if (panelPreferred) {
     actions.appendChild(button(doc, 'Open side panel', handlers.onOpenPanel, true, 'panel'));

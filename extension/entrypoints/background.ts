@@ -154,7 +154,7 @@ function broadcastActiveTab(url: string | undefined): void {
     });
 }
 
-// GUARD(test: extension/test/background.test.ts::starts in a browser that has no side panel): Firefox has no side panel and the worker would stop
+// GUARD(test: extension/test/background.test.ts::starts in a browser that has no side panel): a Chrome without the side panel API would stop the worker
 function setupSidePanelFollow(): void {
   if (!chrome.sidePanel?.setOptions || !chrome.tabs) return;
 

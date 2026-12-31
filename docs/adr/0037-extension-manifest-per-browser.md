@@ -1,17 +1,20 @@
-# 0037. One extension manifest, made for each browser
+# 0037. One extension manifest, for Chrome
 
 ## Status
 
-Accepted. Recorded on 2026-12-24 from comments in the code.
+Accepted. Recorded on 2026-12-24 from comments in the code. Changed on 2026-12-31: the Firefox branch is gone.
 
 ## Context
 
-The extension ships for Chrome and Firefox from one configuration. The two differ in how a docked panel is declared.
+The configuration once made a second manifest for Firefox, with `sidebar_action` in place of `side_panel`. That build was
+never published and never tested, and the local bridge accepts requests from `chrome-extension://` origins only, so its bridge
+features could not have worked. Keeping the branch promised a browser that nobody supports.
 
 ## Decision
 
-- The manifest is a function of the browser. Chrome gets `side_panel` and the `sidePanel` permission. Firefox gets `sidebar_action`, which needs
-  no permission. Both open the same page, and everything else is identical. The permission gives no new access to data or hosts.
+- The extension is built for Chrome only. There is one manifest, and it does not depend on the browser. It declares `side_panel`
+  and the `sidePanel` permission, which gives no new access to data or hosts. There is no Firefox script, and the bridge keeps
+  refusing other origins. Support for another browser is a new decision with its own tests, not a branch in this file.
 - `openPanelOnActionClick` is not set. The toolbar button opens the action popup, and the panel opens from a button in the popup.
 - Keyboard shortcuts are declared in the manifest. The browser registers them, so they work before the content script has
   settled, and a person can change them at `chrome://extensions/shortcuts`.
