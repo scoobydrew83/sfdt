@@ -1,0 +1,66 @@
+{
+  "status": 0,
+  "result": {
+    "records": [
+      {
+        "attributes": {
+          "type": "InstalledSubscriberPackage",
+          "url": "/services/data/v68.0/tooling/sobjects/InstalledSubscriberPackage/0A3000000000007AAA"
+        },
+        "Id": "0A3000000000007AAA",
+        "SubscriberPackageId": "033000000000008AAA",
+        "SubscriberPackage": {
+          "attributes": {
+            "type": "SubscriberPackage",
+            "url": "/services/data/v68.0/tooling/sobjects/SubscriberPackage/033000000000008AAA"
+          },
+          "Name": "Nebula Logger - Unlocked Package",
+          "NamespacePrefix": null
+        },
+        "SubscriberPackageVersionId": "04t000000000009AAA",
+        "SubscriberPackageVersion": {
+          "attributes": {
+            "type": "SubscriberPackageVersion",
+            "url": "/services/data/v68.0/tooling/sobjects/SubscriberPackageVersion/04t000000000009AAA"
+          },
+          "Name": "Fixed NullPointerException on Flow Logging Actions",
+          "MajorVersion": 4,
+          "MinorVersion": 19,
+          "PatchVersion": 5,
+          "BuildNumber": 1
+        }
+      },
+      {
+        "attributes": {
+          "type": "InstalledSubscriberPackage",
+          "url": "/services/data/v68.0/tooling/sobjects/InstalledSubscriberPackage/0A3000000000010AAA"
+        },
+        "Id": "0A3000000000010AAA",
+        "SubscriberPackageId": "033000000000011AAA",
+        "SubscriberPackage": {
+          "attributes": {
+            "type": "SubscriberPackage",
+            "url": "/services/data/v68.0/tooling/sobjects/SubscriberPackage/033000000000011AAA"
+          },
+          "Name": "Nebula Logger - Managed Package",
+          "NamespacePrefix": "Nebula"
+        },
+        "SubscriberPackageVersionId": "04t000000000012AAA",
+        "SubscriberPackageVersion": {
+          "attributes": {
+            "type": "SubscriberPackageVersion",
+            "url": "/services/data/v68.0/tooling/sobjects/SubscriberPackageVersion/04t000000000012AAA"
+          },
+          "Name": "Spring '26 Release",
+          "MajorVersion": 4,
+          "MinorVersion": 19,
+          "PatchVersion": 0,
+          "BuildNumber": 4
+        }
+      }
+    ],
+    "totalSize": 2,
+    "done": true
+  },
+  "warnings": []
+}

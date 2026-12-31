@@ -2679,8 +2679,9 @@ This is worth stating plainly, because every tool in this category implies other
 - **AppExchange has no public REST API** and no per-listing version feed.
 - **`SubscriberPackageVersion` is queryable only in a Dev Hub, for packages you own.** In a
   subscriber org it tells you nothing about a third party's package.
-- **`InstalledSubscriberPackage`** — the Tooling object this command reads — gives you the
-  *installed* version and nothing about what exists upstream.
+- **`sf package installed list`** — what `packages list` and `packages compare` read, the org's
+  `InstalledSubscriberPackage` records — gives you the *installed* version and nothing about what
+  exists upstream.
 
 So `sfdt packages` never claims to have checked. What it does instead:
 

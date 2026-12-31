@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other failure is reported as it is. Output and JSON fields are the same, `startDate` and `expirationDate`
   included; the result of `trace start` also names its `logType`.
 
+- **Installed packages are read with `sf package installed list`** (U118, V13): `sfdt packages list` and
+  `sfdt packages compare`, and the MCP tools and dashboard on top of them, no longer send their own Tooling
+  query. Rows, their order and the output are the same. Output of the Salesforce CLI that holds no list is an
+  error, not an org without packages.
+
 - Updated `js-yaml` to 5. A `code-analyzer.yml` that uses `!!binary`, `!!set` or a list or object as a key is now
   refused as one that could not be read. Other files are read as before, also an empty one and merge keys (`<<`).
 

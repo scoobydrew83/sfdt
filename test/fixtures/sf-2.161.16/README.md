@@ -379,3 +379,15 @@ CLI version changes or an org check runs.
 - `api-request-rest-services-data.json`: `sf api request rest /services/data --json` from the same
   org, cut down to the two response headers kept here and the last entry of the body. `sfdt apex
   capture` reads the org's clock from `result.headers.date`.
+- `package-installed-list.json`, `package-installed-list-empty.json` and
+  `data-query-installed-packages-tooling.json`: `sf package installed list --json` from a scratch org
+  with two installed packages (one without a namespace) and from an org with none, and the Tooling
+  query sfdt sent until now (`installedPackagesQuery()` of `@sfdt/flow-core`) from the first org, so
+  that the rows of both can be compared. Scrubbed: ids are placeholders, the same package has the
+  same placeholder in both files. In the Tooling file the fields `SubscriberPackageId` and
+  `SubscriberPackageVersionId` and the order of the two records were set by hand after a second run
+  of that exact query against the org: the ids are those of the record URLs beside them, and the
+  package without a namespace came first.
+- `package-installed-list-no-org.json`: the same command with a `--target-org` alias that has no
+  authorization (no org was contacted), scrubbed like `data-query-no-org.json`. Exit code 2, the
+  envelope on stdout.
