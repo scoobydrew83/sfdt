@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated `js-yaml` to 5. A `code-analyzer.yml` that uses `!!binary`, `!!set` or a list or object as a key is now
+  refused as one that could not be read. Other files are read as before, also an empty one and merge keys (`<<`).
+
 ## [0.33.0] - 2026-12-31
 
 Ships with `@sfdt/flow-core` 0.17.3, `@sfdt/plugin` 0.33.0, the Chrome extension 0.21.0 and the VS Code

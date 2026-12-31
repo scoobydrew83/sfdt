@@ -62,6 +62,25 @@ engines:
     expect(refusedAnalyzerConfig(dir)).toContain('SFDT_ALLOW_UNSAFE_CONFIG=1');
   });
 
+  it.each([['empty', ''], ['only a comment', '# nothing set\n']])('accepts a file that is %s', (_, text) => {
+    write(text);
+    expect(refusedAnalyzerConfig(dir)).toBeNull();
+    expect(JSON.parse(analyzerConfigText(dir)).engines.eslint.auto_discover_eslint_config).toBe(false);
+  });
+
+  it('refuses a file with two documents', () => {
+    write('log_level: 4\n---\nlog_level: 3\n');
+    expect(refusedAnalyzerConfig(dir)).toMatch(/could not be read/);
+  });
+
+  it('reads settings that a merge key brings in', () => {
+    write('engines:\n  pmd: &shared { disable_engine: true }\n  cpd:\n    <<: *shared\n');
+    expect(refusedAnalyzerConfig(dir)).toBeNull();
+    expect(JSON.parse(analyzerConfigText(dir)).engines.cpd).toEqual({ disable_engine: true });
+    write('engines:\n  eslint:\n    <<: { eslint_config_file: eslint.config.js }\n');
+    expect(refusedAnalyzerConfig(dir)).toMatch(/engines\.eslint\.eslint_config_file/);
+  });
+
   it('checks both file names, refuses a file it cannot read, and honours the opt-in', () => {
     write('log_level: 4');
     write(RUNS_CODE, 'code-analyzer.yaml');
