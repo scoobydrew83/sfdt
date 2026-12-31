@@ -107,8 +107,8 @@ Run code quality analysis and optionally generate an AI fix plan.
 | `--include-fixes` | Ask Code Analyzer v5 for actionable fixes/suggestions (feeds the fix plan) |
 | `--severity-threshold <n>` | Exit 1 on violations of this severity or worse (`1` Critical to `5` Info) and when the scan did not run. Default: `quality.severityThreshold` of the config, else none. (`--gate` has its own default, `3`) |
 | `--rule-selector <selector>` | Rules to run in place of the Recommended set (`pmd:Security`, `sfge`, a rule name); repeatable. No matching rule → SKIPPED |
-| `--target <path>` | Scan this path in place of the package directories; repeatable |
-| `--config-file <path>` | Code Analyzer config for this run; refused when it has a setting that could run code from the repository |
+| `--target <path>` | Scan this path in place of the package directories; repeatable. A relative path is read from the working directory |
+| `--config-file <path>` | Code Analyzer config for this run, a relative path read from the working directory; refused when it has a setting that could run code from the repository. Relative paths inside the file are read from the project root |
 | `--api67` / `--test-hints` | Targeted readiness scans (user-mode API v67; `@IsTest(testFor=...)` hints, by the PMD rule of Code Analyzer when it is installed, else by sfdt's own scanner; `scanner` in the output says which); both support `--json` |
 | `--apexguru` / `--skip-apexguru` / `--org <alias>` | Only, or without, the ApexGuru org-side check (`sf code-analyzer run --rule-selector apexguru --target-org`); advisory, `skipped` when it did not scan |
 | `--agent` | Non-interactive agent mode (don't block on the AI fix-plan session) |

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import path from 'node:path';
 import { Command } from 'commander';
 
 vi.mock('../../src/lib/config.js', () => ({
@@ -314,7 +315,7 @@ describe('quality: the result of the plain run', () => {
 
     expect(runScript.mock.calls[0][2].env).toEqual({
       SFDT_ANALYZER_RULE_SELECTOR: 'pmd:Security\nsfge',
-      SFDT_ANALYZER_TARGETS: 'a dir\nb/**/*.cls',
+      SFDT_ANALYZER_TARGETS: `${path.resolve('a dir')}\n${path.resolve('b/**/*.cls')}`,
       SFDT_ANALYZER_CONFIG_FILE: '/abs/ci.yml',
     });
   });

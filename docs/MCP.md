@@ -571,7 +571,7 @@ Runs Apex tests via the enhanced test runner, optionally limited to specific cla
 * **Arguments:**
   * `org` (string, optional): org alias to run the tests in. Defaults to `config.defaultOrg`.
   * `classNames` (string[], optional): only run these Apex test classes.
-* **Result:** `org`, `passed`, `failed`, `skipped`, `failures` (each `name`, `message`) and `coverage` (`testRun`, `orgWide`). A failing test, a run without tests and results that cannot be read are errors with what is known in `data`.
+* **Result:** `org`, `passed`, `failed`, `skipped`, `failures` (each `name`, `message`) and `coverage` (`testRun`, `orgWide`, `threshold`, `belowThreshold`). `threshold` is `testConfig.coverageThreshold`; `belowThreshold` is `true` when the coverage of the run is below it, which is not an error. `testRun` and `belowThreshold` are `null` when the run reported no coverage of its own. A failing test, a run without tests and results that cannot be read are errors with what is known in `data`.
 
 #### `sfdt_data_export`
 Exports a configured data set from the org into data files of the project, over an earlier export: a tree data set as record files with a plan, a bulk data set (`bulk.json` operations with a `query`) as one CSV per query over Bulk API v2. Changes no org. Not offered in read-only mode.

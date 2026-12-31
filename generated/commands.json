@@ -1289,14 +1289,14 @@
           "name": "target",
           "required": false,
           "default": [],
-          "description": "Scan this file, folder or glob in place of the package directories; repeat for more"
+          "description": "Scan this file, folder or glob in place of the package directories, a relative path read from the working directory; repeat for more"
         },
         {
           "flags": "--config-file <path>",
           "name": "configFile",
           "required": false,
           "default": null,
-          "description": "Code Analyzer config for this run, in place of code-analyzer.yml; it goes through the same safety check"
+          "description": "Code Analyzer config for this run, in place of code-analyzer.yml, a relative path read from the working directory; it goes through the same safety check"
         },
         {
           "flags": "--pr-comment",

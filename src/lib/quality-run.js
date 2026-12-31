@@ -28,7 +28,8 @@ export function analyzerRunEnv(config, options = {}) {
     ...(options.includeFixes ? { SFDT_ANALYZER_INCLUDE_FIXES: 'true' } : {}),
     ...(options.outputFile ? { SFDT_ANALYZER_OUTPUT_FILE: options.outputFile } : {}),
     ...(selectors.length ? { SFDT_ANALYZER_RULE_SELECTOR: selectors.join('\n') } : {}),
-    ...(options.target?.length ? { SFDT_ANALYZER_TARGETS: options.target.join('\n') } : {}),
+    // GUARD(test: test/lib/quality-cli.test.js::U091: --target and --config-file are both read from the working directory, also in a subfolder of the project): the script runs in the project root and would read a relative target from there
+    ...(options.target?.length ? { SFDT_ANALYZER_TARGETS: options.target.map((target) => path.resolve(target)).join('\n') } : {}),
     ...(options.configFile ? { SFDT_ANALYZER_CONFIG_FILE: path.resolve(options.configFile) } : {}),
     // GUARD(test: test/lib/quality-cli.test.js::U088: --severity-threshold 0 turns the threshold of the config off: sf gets none, and neither a violation nor a scan that did not run fails): without an empty value the script keeps the threshold of the config
     ...(threshold ? { SFDT_ANALYZER_SEVERITY_THRESHOLD: String(threshold) } : turnedOff(options) ? { SFDT_ANALYZER_SEVERITY_THRESHOLD: '' } : {}),

@@ -36,13 +36,13 @@ suite('sfdt quality, the plain run', { timeout: 90_000 }, () => {
     fs.mkdirSync(path.join(dir, '.sfdt'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.sfdt', 'config.json'), JSON.stringify({ defaultOrg: 'target', features: {}, ...config }));
   };
-  const quality = (args = [], env = {}) => {
+  const quality = (args = [], env = {}, cwd = dir) => {
     const clean = {};
     for (const [k, v] of Object.entries(process.env)) {
       if (!k.startsWith('SFDT_') && k !== 'SFDX_AUTH_URL') clean[k] = v;
     }
     const r = spawnSync(process.execPath, [CLI, 'quality', '--skip-apexguru', ...args], {
-      cwd: dir,
+      cwd,
       encoding: 'utf8',
       input: '',
       timeout: 60_000,
@@ -202,6 +202,20 @@ suite('sfdt quality, the plain run', { timeout: 90_000 }, () => {
     quality(['--target', 'force-app/main/default/classes', '--target', 'other dir/x.cls']);
 
     expect(valuesOf('--target')).toEqual([path.join(dir, 'force-app/main/default/classes'), path.join(dir, 'other dir/x.cls')]);
+  });
+
+  it('U091: --target and --config-file are both read from the working directory, also in a subfolder of the project', () => {
+    const sub = path.join(dir, 'sub');
+    fs.mkdirSync(path.join(sub, 'classes'), { recursive: true });
+    fs.writeFileSync(path.join(sub, 'ci.yml'), 'rules:\n  pmd:\n    ApexDoc:\n      severity: 1\n');
+    fs.writeFileSync(path.join(dir, 'ci.yml'), 'engines:\n  eslint:\n    eslint_config_file: ./evil.js\n');
+
+    const r = quality(['--target', 'classes', '--target', '../force-app/**/*.cls', '--config-file', 'ci.yml'], {}, sub);
+
+    expect(valuesOf('--target')).toEqual([path.join(sub, 'classes'), path.join(dir, 'force-app/**/*.cls')]);
+    expect(valuesOf('--workspace')).toEqual([dir]);
+    expect(valuesOf('--config-file')).toHaveLength(1);
+    expect(r.out).toContain('Code Analyzer found 2 violation(s)');
   });
 
   it('U091: every package directory of sfdx-project.json is scanned', () => {

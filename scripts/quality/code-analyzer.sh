@@ -140,8 +140,9 @@ skipped_scan() {
 }
 
 in_work_root() {
+    # GUARD(test: test/lib/code-analyzer-script.test.js::U091: a target that is a full path, also one with a drive letter, reaches sf as it is): sfdt hands over full paths, which on Windows start with a drive letter
     case "$1" in
-        /*) printf '%s' "$1" ;;
+        /*|[A-Za-z]:[\\/]*) printf '%s' "$1" ;;
         *) printf '%s' "$WORK_ROOT/$1" ;;
     esac
 }

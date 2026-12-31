@@ -61,7 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   worse, and when the scan did not run. `--severity-threshold 0` turns the threshold of the config off for
   one run. `--gate` keeps its own default and does not read the key.
 - **`sfdt quality --rule-selector`, `--target` and `--config-file`** (U091), handed to `sf code-analyzer run`.
-  `--config-file` goes through the same safety check as `code-analyzer.yml`. The MCP tool `sfdt_quality` takes
+  A relative `--target` or `--config-file` is read from the working directory, also in a subfolder of the
+  project. `--config-file` goes through the same safety check as `code-analyzer.yml`, and the relative paths
+  inside it are read from the project root. The MCP tool `sfdt_quality` takes
   `ruleSelector` and `severityThreshold`.
 
 ### Deprecated

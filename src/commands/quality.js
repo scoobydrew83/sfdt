@@ -312,8 +312,8 @@ export function registerQualityCommand(program) {
       `Fail on violations of this severity or worse, 1 (Critical) to 5 (Info), and when the scan did not run (default: quality.severityThreshold of the config, else off; 0 turns it off). With --gate: only new violations count (default ${DEFAULT_SEVERITY_THRESHOLD})`,
     )
     .option('--rule-selector <selector>', 'Code Analyzer rules to run in place of its Recommended set, e.g. pmd:Security or sfge; repeat for more', collect, [])
-    .option('--target <path>', 'Scan this file, folder or glob in place of the package directories; repeat for more', collect, [])
-    .option('--config-file <path>', 'Code Analyzer config for this run, in place of code-analyzer.yml; it goes through the same safety check')
+    .option('--target <path>', 'Scan this file, folder or glob in place of the package directories, a relative path read from the working directory; repeat for more', collect, [])
+    .option('--config-file <path>', 'Code Analyzer config for this run, in place of code-analyzer.yml, a relative path read from the working directory; it goes through the same safety check')
     .option('--pr-comment', 'With --gate: post the summary as one PR comment, updated per run (GitHub, GitLab, Azure DevOps, Bitbucket)')
     .option('--json', 'Emit structured JSON to stdout (only honoured with --api67 / --test-hints / --apexguru / --gate)')
     .action(async (options) => {

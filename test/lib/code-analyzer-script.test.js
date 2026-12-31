@@ -148,6 +148,12 @@ suite('code-analyzer.sh hands the choices of the run to sf code-analyzer run', {
     expect(valuesOf('--target')).toEqual([path.join(dir, 'other'), path.join(dir, '--config-file=x'), path.join(dir, 'force-app/**/*.cls')]);
   });
 
+  it('U091: a target that is a full path, also one with a drive letter, reaches sf as it is', () => {
+    run({ packageDirectories: [{ path: 'force-app' }] }, { SFDT_ANALYZER_TARGETS: '/abs/classes\nC:\\proj\\classes\nD:/proj/x.cls' });
+
+    expect(valuesOf('--target')).toEqual(['/abs/classes', 'C:\\proj\\classes', 'D:/proj/x.cls']);
+  });
+
   it('U091: an exported SFDT_ANALYZER_TARGETS, rule selector or config file does not reach a run that did not ask for it', () => {
     const exported = { SFDT_ANALYZER_TARGETS: 'elsewhere', SFDT_ANALYZER_RULE_SELECTOR: 'all', SFDT_ANALYZER_CONFIG_FILE: '/tmp/x.yml' };
     Object.assign(process.env, exported);
