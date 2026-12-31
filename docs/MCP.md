@@ -572,10 +572,12 @@ Runs Apex tests via the enhanced test runner, optionally limited to specific cla
 * **Result:** `org`, `passed`, `failed`, `skipped`, `failures` (each `name`, `message`) and `coverage` (`testRun`, `orgWide`). A failing test, a run without tests and results that cannot be read are errors with what is known in `data`.
 
 #### `sfdt_data_export`
-Exports a configured data set from the org into data files of the project, over an earlier export. Changes no org. Not offered in read-only mode.
+Exports a configured data set from the org into data files of the project, over an earlier export: a tree data set as record files with a plan, a bulk data set (`bulk.json` operations with a `query`) as one CSV per query over Bulk API v2. Changes no org. Not offered in read-only mode.
 * **Arguments:**
   * `set` (string, **required**): data set name.
   * `org` (string, optional): org alias.
+  * `wait` (integer, optional): for a bulk data set, minutes to wait for each export job. Defaults to `config.data.bulk.waitMinutes` (10).
+* **Result:** for a tree data set `set`, `org`, `outputDir`, `planFile` and `records`. For a bulk data set `set`, `org`, `kind: "bulk"`, `waitMinutes`, `errorCount` and `operations` (each `sobject`, `file`, `status` and, by status, `records` and `outputFile`, `error` and `jobId`, or `reason`). A bulk export with a failed operation is an error with that same result: an export that did not finish within the wait names its job in `jobId` and in `error`, its file is not written, and the way on is a longer `wait`.
 
 #### `sfdt_apex_logs`
 Lists recent Apex debug logs, or retrieves one log body by Id. Read-only.

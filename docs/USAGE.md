@@ -3052,13 +3052,15 @@ Manage data sets for sandbox and scratch-org seeding. A data set is a directory 
   files via `sf data export tree`, `import` replays them. Preserves relationships; tops out in
   the low thousands of records and cannot upsert.
 - **Bulk** — `bulk.json`, a list of CSV load operations run over Bulk API v2 by `load`. Scales,
-  and is the only path that can upsert by external id.
+  and is the only path that can upsert by external id. An operation that has a `query` can be
+  exported too: `export` writes its CSV via `sf data export bulk`.
 
 A set carries one spec file or the other, never both.
 
 ```bash
 sfdt data list
 sfdt data export accounts --org production
+sfdt data export seed --org production --wait 30    # bulk.json: one CSV per "query"
 sfdt data import accounts --org scratch1
 sfdt data load seed --org scratch1                  # bulk.json, Bulk API v2
 sfdt data load seed --org scratch1 --wait 30
@@ -3071,7 +3073,12 @@ sfdt data delete accounts --org scratch1 --yes      # skip the prompt
 ```json
 {
   "operations": [
-    { "sobject": "Account", "file": "accounts.csv", "operation": "insert" },
+    {
+      "sobject": "Account",
+      "file": "accounts.csv",
+      "operation": "insert",
+      "query": "SELECT Name, Industry FROM Account WHERE Type = 'Customer'"
+    },
     {
       "sobject": "Contact",
       "file": "contacts.csv",
@@ -3094,6 +3101,35 @@ streamed, so a multi-hundred-MB CSV is never held in memory) into a sibling file
 `unmatchedFieldMapKeys` and warned about — otherwise the load would succeed while the field
 silently failed to populate.
 
+**Exporting a bulk set.** `query` is optional: the SOQL SELECT whose records `sfdt data export
+<set>` writes to the operation's `file`, as CSV, with `sf data export bulk --query <query>
+--output-file <file>.partial --result-format csv --wait <minutes>`. `load` does not read it. The
+columns of the CSV are the fields of the query, so select what the load needs (no `Id` for an
+insert), and note that `fieldMap` is not applied in reverse. An operation without a `query` is
+reported as `skipped` and its file is not touched; a bulk set with no `query` at all is an error.
+A set with `queries.json` is exported as a tree set, as before.
+
+- sf writes to `<file>.partial`, which replaces `<file>` only after sf reported how many records
+  it wrote. A failed export leaves no `.partial`, and the file of an earlier export stays as it
+  was, so a file that is there is always a complete one.
+- **An export that does not finish in time is an error, not a success.** When the wait ends
+  before the job does, sf fails with "Polling timed out … Job Id = <id>" and writes no file;
+  sfdt reports the operation as `error` with that `jobId` and says to run the export again with a
+  longer `--wait`. The job goes on in the org, but sf keeps no record of a job it waited for, so
+  `sf data export resume` cannot fetch it. The wait is `--wait`, else
+  `config.data.bulk.waitMinutes`, else 10 minutes; a wait of 0 counts as not set, because without
+  a wait sf only queues the job (exit code 0, a job id and no file). Should sf answer that way
+  all the same, that is an `error` with the `jobId` too, and then
+  `sf data export resume --job-id <id>` does fetch the records, into `<file>.partial`.
+- A query that matches no records is `ok` with `records: 0`, and the file holds the header line
+  only.
+- `file` has to stay inside the data set's folder, and neither it, its `.partial` nor a folder
+  on the way may be a symlink.
+- Each operation reports `sobject`, `file`, `status` (`ok`, `error` or `skipped`) and, by status,
+  `records` and `outputFile`, `error` and `jobId`, or `reason`. The result carries `kind: "bulk"`,
+  `waitMinutes` and `errorCount`, and `export` **exits 1 if any operation failed**; the other
+  operations still run. The result of a tree export has not changed.
+
 **Arguments:**
 
 | Argument | Description |
@@ -3106,7 +3142,7 @@ silently failed to populate.
 | Option | Description |
 |---|---|
 | `--org <alias>` | Target org (defaults to `config.defaultOrg`) |
-| `--wait <minutes>` | For `load`: minutes to wait for each job. Defaults to `config.data.bulk.waitMinutes` (10) |
+| `--wait <minutes>` | For `load` and for `export` of a bulk set: minutes to wait for each job. Defaults to `config.data.bulk.waitMinutes` (10). A tree export ignores it |
 | `--async` | For `load`: queue each job and return immediately instead of waiting. sf has no async flag, so sfdt leaves out `--wait`; each operation reports `status: "queued"`, its `jobId` and the `resume` command (`sf data import resume --job-id <id>` or `sf data upsert resume --job-id <id>`) that waits for it and prints its counts |
 | `--line-ending <LF\|CRLF>` | For `load`: CSV line ending. Defaults to `config.data.bulk.lineEnding`, else sf's own default |
 | `-y, --yes` | For `delete` and `load`: skip the confirmation prompt. **Required** for non-interactive runs (`--json`, no TTY, or `SFDT_NON_INTERACTIVE`), which otherwise refuse rather than auto-confirm |

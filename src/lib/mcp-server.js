@@ -814,17 +814,19 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_data_export',
-    description: 'Export a configured data set from the org and WRITE the records into data files of the project, over an earlier export. Changes no org. Not offered in read-only mode.',
+    description: 'Export a configured data set from the org and WRITE the records into data files of the project, over an earlier export: a tree data set as record files with a plan, a bulk data set (bulk.json operations with a "query") as CSV over Bulk API v2. A bulk export that does not finish within the wait is an error that names the job, and its file is not written. Changes no org. Not offered in read-only mode.',
     inputSchema: {
       type: 'object',
       properties: {
         set: { type: 'string', description: 'Data set name (from config).' },
-        org: { type: 'string', description: 'Org alias. Defaults to config defaultOrg.' }
+        org: { type: 'string', description: 'Org alias. Defaults to config defaultOrg.' },
+        wait: { type: 'integer', minimum: 0, description: 'For a bulk data set: minutes to wait for each export job. Defaults to config data.bulk.waitMinutes (10).' }
       },
       required: ['set']
     },
     examples: [
-      { description: 'Export the accounts data set from the dev org', input: { set: 'accounts', org: 'dev' } }
+      { description: 'Export the accounts data set from the dev org', input: { set: 'accounts', org: 'dev' } },
+      { description: 'Export the bulk data set seed as CSV, waiting up to 30 minutes for each job', input: { set: 'seed', org: 'dev', wait: 30 } }
     ]
   },
   {
@@ -1669,7 +1671,10 @@ export class SfdtMcpServer {
         assertSetName(args.set);
         const cliArgs = ['data', 'export', args.set, '--json'];
         if (args.org) cliArgs.push('--org', args.org);
-        return this.#runJson(name, cliArgs);
+        if (args.wait != null) cliArgs.push('--wait', String(args.wait));
+        const exported = await this.#runJson(name, cliArgs);
+        // GUARD(test: test/lib/mcp-org-tools.test.js::U127: an export that did not finish in time is a tool error that names the job): the tool changes no org, so a failed run of it would otherwise come back as a success
+        return exported instanceof ToolOutcome && exported.payload?.errorCount > 0 ? new ToolOutcome(exported.payload, true) : exported;
       }
 
       case 'sfdt_data_import': {

@@ -108,3 +108,36 @@ describe('sfdt_apex_run', () => {
     expect(execa).not.toHaveBeenCalled();
   });
 });
+
+describe('sfdt_data_export', () => {
+  const exported = (operations) => ({ set: 'seed', org: 'dev', kind: 'bulk', waitMinutes: 10, operations, errorCount: operations.filter((o) => o.status === 'error').length });
+
+  it('U127: exports a bulk data set through sfdt data export, with the wait in minutes', async () => {
+    expect(props('sfdt_data_export').wait).toMatchObject({ type: 'integer', minimum: 0 });
+    expect(describedAs('sfdt_data_export')).toMatch(/bulk data set.*CSV/i);
+    execa.mockResolvedValue(ok(exported([{ sobject: 'Account', file: 'a.csv', status: 'ok', records: 7, outputFile: '/project/.sfdt/data/seed/a.csv' }])));
+    const res = await call('sfdt_data_export', { set: 'seed', org: 'dev', wait: 30 });
+    expect(childArgv()).toEqual(['data', 'export', 'seed', '--json', '--org', 'dev', '--wait', '30']);
+    expect(res.isError).toBe(false);
+    expect(res.body.operations[0]).toMatchObject({ status: 'ok', records: 7 });
+    await call('sfdt_data_export', { set: 'seed' });
+    expect(childArgv()).toEqual(['data', 'export', 'seed', '--json']);
+  });
+
+  it('U127: an export that did not finish in time is a tool error that names the job', async () => {
+    const unfinished = exported([{ sobject: 'Account', file: 'a.csv', status: 'error', jobId: '750000000000039AAA', error: 'The export did not finish within 10 minute(s): job 750000000000039AAA was still running, and a.csv was not written.' }]);
+    execa.mockResolvedValue({ exitCode: 1, stdout: JSON.stringify({ status: 0, result: unfinished, warnings: [] }), stderr: '' });
+    const res = await call('sfdt_data_export', { set: 'seed' });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain('750000000000039AAA');
+    expect(res.body).toMatchObject({ errorCount: 1, exitCode: 1 });
+  });
+
+  it('U127: a tree export is returned as before', async () => {
+    execa.mockResolvedValue(ok({ set: 'qa', org: 'dev', outputDir: '/project/.sfdt/data/qa/data', planFile: null, records: 3 }));
+    const res = await call('sfdt_data_export', { set: 'qa' });
+    expect(res.isError).toBe(false);
+    expect(res.body).toEqual({ set: 'qa', org: 'dev', outputDir: '/project/.sfdt/data/qa/data', planFile: null, records: 3 });
+  });
+});
+

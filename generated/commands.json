@@ -3817,7 +3817,7 @@
             "data",
             "export"
           ],
-          "description": "Export records for a data set from an org (sf data export tree)",
+          "description": "Export records for a data set from an org: a tree set with sf data export tree, a bulk set (bulk.json operations with a \"query\") as CSV with sf data export bulk",
           "aliases": [],
           "hidden": false,
           "arguments": [
@@ -3835,6 +3835,13 @@
               "required": false,
               "default": null,
               "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--wait <minutes>",
+              "name": "wait",
+              "required": false,
+              "default": null,
+              "description": "For a bulk data set: minutes to wait for each export job (default config.data.bulk.waitMinutes, or 10). An export that does not finish in that time is an error"
             },
             {
               "flags": "--json",

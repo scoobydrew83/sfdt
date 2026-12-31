@@ -36,6 +36,15 @@ Tests derive most other variants from these files (one status changed).
 When an org is available, replace a built file with a captured, scrubbed run and move it to the
 first table.
 
+`data-export-bulk-wait-ended.json` is built the same way, because no export of the scratch org
+took longer than the shortest wait (one minute): what `sf data export bulk --wait 1 --json` prints
+when the wait ends before the job does. With a wait, `lib/commands/data/export/bulk.js` of
+`@salesforce/plugin-data` 5.1.32 polls through `QueryJobV2.poll()` of `@jsforce/jsforce-node`
+3.13.4 (`lib/api/bulk2.js`), which throws `JobPollingTimeoutError` with the message
+`Polling timed out after <ms>ms. Job Id = <id>`; nothing was written by then, and no entry for
+`sf data export resume` is saved (that happens only without a wait). The other keys are those of
+the captured `data-export-bulk-bad-query.json` without `data`. sfdt reads `message` only.
+
 ## Other files
 
 - `apex-run-test.json`: the `sf apex run test --json` result shape of the
@@ -391,3 +400,12 @@ CLI version changes or an org check runs.
 - `package-installed-list-no-org.json`: the same command with a `--target-org` alias that has no
   authorization (no org was contacted), scrubbed like `data-query-no-org.json`. Exit code 2, the
   envelope on stdout.
+- `data-export-bulk-records.json`, `data-export-bulk.csv`, `data-export-bulk-no-wait.json` and
+  `data-export-bulk-bad-query.json`: `sf data export bulk --query <soql> --output-file <file>
+  --result-format csv --json` from the same scratch org. With `--wait 10`: `{ totalSize, filePath }`
+  and the CSV (cut down to its first record, the id a placeholder). Without `--wait`: exit code 0,
+  `{ jobId, filePath }` and no file; `--wait 0` gave the same, and a later
+  `sf data export resume --job-id <id>` wrote the file to that `filePath`. With a field that does
+  not exist: exit code 1 and an error envelope on stdout. Also seen and not kept as a file: a query
+  that matches nothing gives `{ totalSize: 0, filePath }` (as in `data-export-bulk-empty.json`) and
+  a file that holds the header line only.

@@ -21,6 +21,7 @@ const earlier = before.filter((args) => rules.find((r) => fits(r, args)) === rul
 const answers = rule.answers ?? [rule];
 const answer = answers[Math.min(earlier, answers.length - 1)];
 const end = () => {
+  if (answer.writes) fs.writeFileSync(argv[argv.indexOf(answer.writes.flag) + 1], answer.writes.content);
   if (answer.stderr) process.stderr.write(answer.stderr);
   if (answer.stdout !== undefined) {
     const text = typeof answer.stdout === 'string' ? answer.stdout : JSON.stringify(answer.stdout);

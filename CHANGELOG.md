@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sfdt apex capture` that runs `sfdt deploy`, `rollback` or `release`. `docs/MCP.md` says how to add Certinia's
   `@certinia/apex-log-mcp` for log analysis; the plugin does not start it.
 
+- **`sfdt data export` for a bulk data set** (U127): an operation in `bulk.json` can carry a `query`, and
+  `sfdt data export <set>` writes its records as CSV to the operation's `file` through `sf data export bulk`.
+  `--wait <minutes>` (default `data.bulk.waitMinutes`, 10) and the `wait` input of the MCP tool `sfdt_data_export`
+  set how long each job may take. An export that does not finish in that time is an error that names the job,
+  with exit code 1; sf writes to `<file>.partial`, which replaces the file only after a complete export. Tree
+  data sets are exported as before.
+
 - **Scratch orgs from a Dev Hub, an edition, a snapshot, another org's shape or a release** (U128, V15):
   `sfdt scratch create` and `sfdt scratch pool fill` take `--target-dev-hub`, `--edition`, `--snapshot`,
   `--source-org` and `--release` and pass them to `sf org create scratch`. Each defaults to a new key under

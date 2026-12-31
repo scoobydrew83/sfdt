@@ -82,6 +82,57 @@ describe('data command', () => {
     writeSpy.mockRestore();
   });
 
+  it('U127: export passes --wait on as minutes, and nothing when it is not given', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'data', 'export', 'seed', '--wait', '30', '--json']);
+    expect(exportDataSet).toHaveBeenLastCalledWith(expect.any(Object), 'seed', 'dev', { waitMinutes: 30 });
+    await createProgram().parseAsync(['node', 'sfdt', 'data', 'export', 'seed', '--json']);
+    expect(exportDataSet).toHaveBeenLastCalledWith(expect.any(Object), 'seed', 'dev', { waitMinutes: undefined });
+    writeSpy.mockRestore();
+  });
+
+  it('U127: --wait that is no whole number of minutes is refused before anything runs', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'data', 'export', 'seed', '--wait', '-1', '--json']);
+    const envelope = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
+    writeSpy.mockRestore();
+    expect(envelope.message).toMatch(/--wait must be a whole number of minutes/);
+    expect(exportDataSet).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('U127: a bulk export with an operation that did not finish exits 1, in --json with the job in the result', async () => {
+    const unfinished = {
+      set: 'seed', org: 'dev', kind: 'bulk', waitMinutes: 10, errorCount: 1,
+      operations: [{ sobject: 'Account', file: 'a.csv', status: 'error', jobId: '750000000000039AAA', error: 'The export did not finish within 10 minute(s): job 750000000000039AAA was still running' }],
+    };
+    exportDataSet.mockResolvedValue(unfinished);
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'data', 'export', 'seed', '--json']);
+    const envelope = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
+    writeSpy.mockRestore();
+    expect(envelope.result).toEqual(unfinished);
+    expect(process.exitCode).toBe(1);
+
+    process.exitCode = undefined;
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'data', 'export', 'seed']);
+    const warned = warn.mock.calls.map((c) => String(c[0])).join('\n');
+    log.mockRestore();
+    warn.mockRestore();
+    expect(warned).toMatch(/1 operation\(s\) FAILED/);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('U127: an export without a failed operation exits 0', async () => {
+    exportDataSet.mockResolvedValue({ set: 'seed', org: 'dev', kind: 'bulk', waitMinutes: 10, errorCount: 0, operations: [{ sobject: 'Account', file: 'a.csv', status: 'ok', records: 7 }] });
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'data', 'export', 'seed', '--json']);
+    writeSpy.mockRestore();
+    expect(process.exitCode).toBeUndefined();
+  });
+
   it('prints the export result in pretty mode', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     await createProgram().parseAsync(['node', 'sfdt', 'data', 'export', 'qa']);
