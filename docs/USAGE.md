@@ -562,10 +562,18 @@ sfdt smoke --org production
 | Option | Description |
 |---|---|
 | `--org <alias>` | Target org alias (defaults to `config.defaultOrg`) |
+| `--dry-run` | Show the test engine call and the key classes that would be looked up, and run nothing |
 
-Smoke tests are defined in `scripts/new/smoke.sh`. This command is intended to be run immediately after a successful `sfdt deploy`.
+This command is intended to be run immediately after a successful `sfdt deploy`. It does two things:
 
-It runs the Apex test classes named in `SFDT_SMOKE_TESTS` or `smokeTests.testClasses` with `sf apex run test --json` and records each test by its `FullName` and `Outcome` (a failing test shows its `Message`). The classes listed in `deployment.keyClasses` are checked against `sf org list metadata --metadata-type ApexClass`; when that list cannot be read, the check fails as **Key class check** instead of reporting every class missing.
+1. It runs the Apex test classes named in `SFDT_SMOKE_TESTS` or `smokeTests.testClasses` (an exported `SFDT_SMOKE_TESTS` wins) with the test engine of `sfdt test`: one `sf apex run test` call, without coverage. Each test is a `[PASS]` or `[FAIL]` line under its `FullName`; a failing test shows its `Message`, and a test Salesforce skipped (a method name the class does not have) is a `[FAIL]`. The run also writes a result file to `logs/test-results/`, as `sfdt test` does.
+2. It checks the classes listed in `deployment.keyClasses` against `sf org list metadata --metadata-type ApexClass`; when that list cannot be read, the check fails as **Key class check** instead of reporting every class missing.
+
+When no smoke classes are configured, a terminal is asked whether to run `RunLocalTests` instead. Without a terminal (CI, a pipe), or when the answer is no, the smoke tests are reported as **SKIPPED**, never as passed. The exit code is still 0, so a pipeline that has no smoke classes keeps passing; the key-class check runs all the same and fails the command when a class is missing. Each run is recorded in the run history (`logs/history.db`, type `smoke`) as `pass`, `fail` or `skipped`.
+
+Exit codes: 0 when every check passed or the smoke tests were skipped, 1 when a test or a key class failed, 2 for a configuration error.
+
+`scripts/ops/smoke.sh`, which this command ran before, is deprecated. It still works when called directly and prints a notice; it will be removed in a later release.
 
 ---
 

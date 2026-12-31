@@ -18,8 +18,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the run is below the threshold, and `--json` reports it as `coverage.threshold` and `coverage.belowThreshold`.
   The run does not fail on it.
 
+### Deprecated
+
+- **`scripts/ops/smoke.sh`**: `sfdt smoke` no longer runs it. The script still works when called directly and
+  prints a notice on stderr; it will be removed in a later release. Call `sfdt smoke` instead.
+
 ### Changed
 
+- **`sfdt smoke` runs the test engine of `sfdt test`** (U040) with `smokeTests.testClasses` and then checks
+  `deployment.keyClasses`, in place of its own `sf apex run test` call in `scripts/ops/smoke.sh`. The `[PASS]`
+  and `[FAIL]` lines, `--org`, `--dry-run`, `SFDT_SMOKE_TESTS` and the exit codes are as before. A smoke run
+  now also writes a result file to `logs/test-results/` and a row to the run history.
+- **A smoke run that tested nothing says SKIPPED** (U039): with no smoke classes and no terminal, `sfdt smoke`
+  printed "ALL PASSED". It now prints `SMOKE TESTS: SKIPPED` and records the run as skipped. The exit code is
+  still 0, and the key-class check still runs and can fail.
 - **`sfdt test` makes one `sf apex run test` call** (U077) instead of three concurrent batches whose results it
   merged. A run writes one result file and ends with the result as one line of JSON, as the whole-org run did.
   `sf` also writes its own files (JUnit XML, result and coverage JSON, the run id) to

@@ -93,6 +93,9 @@ refuse_dash "org" "$TARGET_ORG"
 
 NON_INTERACTIVE="${SFDT_NON_INTERACTIVE:-false}"
 OPTION="1"
+if [[ "${SFDT_TEST_COVERAGE:-}" == "false" ]]; then
+    OPTION="2"
+fi
 
 if [[ "$WHOLE_ORG" == "true" ]]; then
     log_info "Running sf apex run test --test-level ${SFDT_TEST_LEVEL} on ${TARGET_ORG}"
@@ -106,6 +109,8 @@ elif [[ "$NON_INTERACTIVE" != "true" ]]; then
 
     read -p "Choose option (1, 2 or 5): " -n 1 -r OPTION
     echo ""
+elif [[ "$OPTION" == "2" ]]; then
+    log_info "Non-interactive mode: tests without coverage."
 else
     log_info "Non-interactive mode: tests with coverage."
 fi

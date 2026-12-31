@@ -340,6 +340,18 @@ suite('enhanced-test-runner.sh runs one sf call', { timeout: 30_000 }, () => {
     expect(r.stdout).not.toMatch(/below/);
   });
 
+  it('V04: SFDT_TEST_COVERAGE=false runs the tests without coverage, for named classes and for a whole-org level', () => {
+    run({ testClasses: ['XtwoCalcTest'] }, { SFDT_TEST_COVERAGE: 'false' });
+    run({ testLevel: 'RunLocalTests' }, { SFDT_TEST_COVERAGE: 'false' });
+    run({ testLevel: 'RunLocalTests' });
+
+    const calls = sfCalls();
+    expect(calls).toHaveLength(3);
+    expect(calls[0]).not.toContain('--code-coverage');
+    expect(calls[1]).not.toContain('--code-coverage');
+    expect(calls[2]).toContain('--code-coverage');
+  });
+
   it('U081: a run without coverage is not compared with the threshold', () => {
     const r = run({ testClasses: ['XtwoCalcTest'], coverageThreshold: 75 }, { SFDT_NON_INTERACTIVE: 'false' }, '2');
 

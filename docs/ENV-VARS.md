@@ -36,7 +36,8 @@
 | `SFDT_NON_INTERACTIVE` | `"true"` when stdin is not a TTY or `options.interactive === false` |
 | `SFDT_PARALLEL_DELAY` | Not used any more. It was the pause between the parallel batches of `enhanced-test-runner.sh`, which now makes one `sf apex run test` call. Still set from `config.testConfig.parallelDelay`, so an existing config keeps loading; no script reads it |
 | `SFDT_DEFAULT_BRANCH` | `config.defaultBranch` (default: `"main"`); a user-exported env value wins. Used by `deployment-assistant.sh` for PR base branch |
-| `SFDT_SMOKE_TESTS` | Per-invocation: comma-joined `config.smokeTests.testClasses`, set by `smoke.js` (a user-exported env value wins) |
+| `SFDT_SMOKE_TESTS` | The smoke test classes of one `sfdt smoke` run, comma-separated, when exported by the user: it wins over `config.smokeTests.testClasses`. `sfdt smoke` hands the classes to `enhanced-test-runner.sh` as `SFDT_TEST_CLASSES`; only the deprecated `ops/smoke.sh` still reads `SFDT_SMOKE_TESTS` itself |
+| `SFDT_TEST_COVERAGE` | Per-invocation: `false` makes `enhanced-test-runner.sh` run without `--code-coverage` when it does not ask (no terminal, or a whole-org level). `sfdt smoke` sets it |
 | `SFDT_ANALYZER_INCLUDE_FIXES` | Per-invocation: `"true"` from `quality --include-fixes`; `scripts/quality/code-analyzer.sh` adds `--include-fixes --include-suggestions` to the Code Analyzer v5 run |
 | `SFDT_ANALYZER_OUTPUT_FILE` | Per-invocation: from `quality --output-file <path>`; `scripts/quality/code-analyzer.sh` adds a second `--output-file` to the Code Analyzer v5 run (format inferred from the extension, e.g. `.sarif`) |
 | `SFDT_ANALYZER_REFUSED` | Why the project's `code-analyzer.yml` is refused (a setting not known to be safe), else empty; `scripts/quality/code-analyzer.sh` then reports the scan as skipped with that reason |
