@@ -309,7 +309,7 @@ export function registerQualityCommand(program) {
     .option('--update-baseline', 'With --gate: write the current violations to the baseline (a full scan when --base is not given)')
     .option(
       '--severity-threshold <n>',
-      `Fail on violations of this severity or worse, 1 (Critical) to 5 (Info), and when the scan did not run (default: quality.severityThreshold of the config, else off). With --gate: only new violations count (default ${DEFAULT_SEVERITY_THRESHOLD})`,
+      `Fail on violations of this severity or worse, 1 (Critical) to 5 (Info), and when the scan did not run (default: quality.severityThreshold of the config, else off; 0 turns it off). With --gate: only new violations count (default ${DEFAULT_SEVERITY_THRESHOLD})`,
     )
     .option('--rule-selector <selector>', 'Code Analyzer rules to run in place of its Recommended set, e.g. pmd:Security or sfge; repeat for more', collect, [])
     .option('--target <path>', 'Scan this file, folder or glob in place of the package directories; repeat for more', collect, [])

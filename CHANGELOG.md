@@ -58,7 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run prints the violations per severity and writes `logs/quality-latest.json` (with an archive copy and a row
   in the run history), which the dashboard and `sfdt_quality` read. `--severity-threshold <n>`, or the new config
   key `quality.severityThreshold` (off by default), makes the run exit 1 on a violation of that severity or
-  worse, and when the scan did not run. `--gate` keeps its own default and does not read the key.
+  worse, and when the scan did not run. `--severity-threshold 0` turns the threshold of the config off for
+  one run. `--gate` keeps its own default and does not read the key.
 - **`sfdt quality --rule-selector`, `--target` and `--config-file`** (U091), handed to `sf code-analyzer run`.
   `--config-file` goes through the same safety check as `code-analyzer.yml`. The MCP tool `sfdt_quality` takes
   `ruleSelector` and `severityThreshold`.

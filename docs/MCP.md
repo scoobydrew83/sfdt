@@ -316,7 +316,7 @@ Compares metadata between two orgs, or local source and an org, by name. `conten
 Runs Salesforce Code Analyzer on every package directory of the project, runs only the ApexGuru org-side check, or generates an AI fix plan from the results. Returns the stored scan (`logs/quality-latest.json`): `status` (`PASS`, `FAIL` or `SKIPPED`; a scan that did not run is `SKIPPED`, never `PASS`), `summary` by severity and `violations`.
 * **Arguments:**
   * `ruleSelector` (string array, optional): Code Analyzer rule selectors to run in place of its Recommended set, e.g. `["pmd:Security"]`. A selector that matches no rule gives `SKIPPED`.
-  * `severityThreshold` (number, optional): `1` (Critical) to `5` (Info). A violation of this severity or worse, or a scan that did not run, is then an error. Default: `quality.severityThreshold` of the config, else none.
+  * `severityThreshold` (number, optional): `1` (Critical) to `5` (Info). A violation of this severity or worse, or a scan that did not run, is then an error. Default: `quality.severityThreshold` of the config, else none. `0` turns the threshold of the config off for this run.
   * `fixPlan` (boolean, optional): Also ask the configured AI provider for a plan to fix what was found. The output of the run, with the plan, is then in `output` (or `stdout`, when the analyzer left no result file). It is one answer; no interactive AI session is started.
   * `apexGuru` (boolean, optional): Run only the ApexGuru org-side analysis check. License/edition-gated — degrades to `skipped`/`warn`, never an error; returns `logs/apexguru-latest.json`.
   * `org` (string, optional): Target org alias for the ApexGuru check (default: the configured `defaultOrg`).

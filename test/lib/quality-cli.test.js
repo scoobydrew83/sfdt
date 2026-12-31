@@ -140,6 +140,21 @@ suite('sfdt quality, the plain run', { timeout: 90_000 }, () => {
     expect(valuesOf('--severity-threshold')).toEqual(['2']);
   });
 
+  it('U088: --severity-threshold 0 turns the threshold of the config off: sf gets none, and neither a violation nor a scan that did not run fails', () => {
+    writeConfig({ quality: { severityThreshold: 4 } });
+
+    const r = quality(['--severity-threshold', '0']);
+
+    expect(valuesOf('--severity-threshold')).toEqual([]);
+    expect(r.all).not.toMatch(/found issues|failing|Quality check failed/);
+    expect(r.code).toBe(0);
+
+    const notRun = quality(['--severity-threshold', '0'], noResults);
+
+    expect(notRun.all).not.toMatch(/severity threshold/);
+    expect(notRun.code).toBe(0);
+  });
+
   it('U088: with a threshold set a scan that did not run fails', () => {
     const r = quality(['--severity-threshold', '3'], noResults);
 

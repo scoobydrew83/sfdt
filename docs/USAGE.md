@@ -672,7 +672,7 @@ sfdt quality --fix-plan         # run analyzer + AI fix plan
 | `--allow-analyzer-config` | With `--gate`: pass although `code-analyzer.yml` (or `.yaml`), or the ESLint ignore file it names, changed since the base; review it first |
 | `--allow-registry-customizations` | With `--gate`: pass although `registryCustomizations` in `sfdx-project.json` changed since the base; review them first |
 | `--update-baseline` | With `--gate`: write the current violations to the baseline; without `--base` this scans every package directory |
-| `--severity-threshold <n>` | Fail (exit code 1) on violations of this severity or worse, `1` (Critical) to `5` (Info), and when the scan did not run. Default: `quality.severityThreshold` of `.sfdt/config.json`, else no threshold. With `--gate`: only new violations count, the default is `3` (Moderate) and the config key is not read |
+| `--severity-threshold <n>` | Fail (exit code 1) on violations of this severity or worse, `1` (Critical) to `5` (Info), and when the scan did not run. Default: `quality.severityThreshold` of `.sfdt/config.json`, else no threshold. `0` means no threshold: it turns the threshold of the config off for this run, so `sf` gets no `--severity-threshold` and neither a violation nor a scan that did not run fails the run. With `--gate` (which refuses `0`): only new violations count, the default is `3` (Moderate) and the config key is not read |
 | `--pr-comment` | With `--gate`: post the summary as the sticky `quality` PR comment on GitHub, GitLab, Azure DevOps or Bitbucket |
 
 **Delta quality gate (`--gate`).** Code Analyzer can fail a run on a severity threshold, but it has

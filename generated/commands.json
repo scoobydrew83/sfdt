@@ -1275,7 +1275,7 @@
           "name": "severityThreshold",
           "required": false,
           "default": null,
-          "description": "Fail on violations of this severity or worse, 1 (Critical) to 5 (Info), and when the scan did not run (default: quality.severityThreshold of the config, else off). With --gate: only new violations count (default 3)"
+          "description": "Fail on violations of this severity or worse, 1 (Critical) to 5 (Info), and when the scan did not run (default: quality.severityThreshold of the config, else off; 0 turns it off). With --gate: only new violations count (default 3)"
         },
         {
           "flags": "--rule-selector <selector>",

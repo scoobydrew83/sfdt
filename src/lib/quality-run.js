@@ -19,6 +19,8 @@ export function plainRunThreshold(config, options = {}) {
   return threshold;
 }
 
+const turnedOff = (options) => options.severityThreshold !== undefined && options.severityThreshold !== null;
+
 export function analyzerRunEnv(config, options = {}) {
   const threshold = plainRunThreshold(config, options);
   const selectors = (options.ruleSelector ?? []).map((selector) => refuseDash('--rule-selector', selector));
@@ -28,7 +30,8 @@ export function analyzerRunEnv(config, options = {}) {
     ...(selectors.length ? { SFDT_ANALYZER_RULE_SELECTOR: selectors.join('\n') } : {}),
     ...(options.target?.length ? { SFDT_ANALYZER_TARGETS: options.target.join('\n') } : {}),
     ...(options.configFile ? { SFDT_ANALYZER_CONFIG_FILE: path.resolve(options.configFile) } : {}),
-    ...(threshold ? { SFDT_ANALYZER_SEVERITY_THRESHOLD: String(threshold) } : {}),
+    // GUARD(test: test/lib/quality-cli.test.js::U088: --severity-threshold 0 turns the threshold of the config off: sf gets none, and neither a violation nor a scan that did not run fails): without an empty value the script keeps the threshold of the config
+    ...(threshold ? { SFDT_ANALYZER_SEVERITY_THRESHOLD: String(threshold) } : turnedOff(options) ? { SFDT_ANALYZER_SEVERITY_THRESHOLD: '' } : {}),
   };
 }
 
