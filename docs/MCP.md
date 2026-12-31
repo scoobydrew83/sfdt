@@ -604,6 +604,7 @@ Builds a release: the manifest, a README for it, and the section of the version 
 #### `sfdt_scratch_create`
 Creates a scratch org. **Requires `confirmExecution`.**
 * **Arguments:** `alias`, `days`, `confirmExecution` (**required**).
+* The Dev Hub, edition, snapshot, source org and release come from `scratch` in `.sfdt/config.json` (see `sfdt scratch` in [USAGE.md](./USAGE.md)); this tool and `sfdt_scratch_pool` have no arguments for them.
 
 #### `sfdt_scratch_delete`
 Deletes a scratch org by alias/username. **Requires `confirmExecution`.**

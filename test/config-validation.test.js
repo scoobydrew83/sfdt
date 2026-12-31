@@ -422,3 +422,26 @@ describe('validateConfig — AJV schema fields', () => {
     ).not.toThrow();
   });
 });
+
+describe('validateConfig — scratch org keys', () => {
+  const base = { defaultOrg: 'dev', features: {} };
+
+  it('U128: accepts scratch.targetDevHub, edition, snapshot, sourceOrg and release, also empty as the template has them', async () => {
+    const { default: fs } = await import('fs-extra');
+    const template = await fs.readJson(new URL('../src/templates/sfdt.config.json', import.meta.url));
+    const schema = await fs.readJson(new URL('../src/lib/config-schema.json', import.meta.url));
+    const keys = ['targetDevHub', 'edition', 'snapshot', 'sourceOrg', 'release'];
+    for (const key of keys) {
+      expect(template.scratch[key], key).toBe('');
+      expect(schema.properties.scratch.properties[key], key).toEqual({ type: 'string' });
+    }
+    expect(() => validateConfig({ ...base, scratch: template.scratch })).not.toThrow();
+    expect(() => validateConfig({ ...base, scratch: { targetDevHub: 'hub', snapshot: 'nightly', release: 'preview' } })).not.toThrow();
+  });
+
+  it('U128: refuses a scratch key that is not a string, and one it does not know', () => {
+    expect(() => validateConfig({ ...base, scratch: { targetDevHub: 5 } })).toThrow(ConfigError);
+    expect(() => validateConfig({ ...base, scratch: { devHub: 'hub' } })).toThrow(ConfigError);
+  });
+});
+

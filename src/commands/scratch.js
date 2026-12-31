@@ -6,16 +6,33 @@ import { createScratch, deleteScratch, listScratch, ensurePool, readPool } from 
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
 
+const CREATE_FLAGS = ['targetDevHub', 'edition', 'snapshot', 'sourceOrg', 'release'];
+
+function withCreateOptions(command) {
+  return command
+    .option('--target-dev-hub <alias>', 'Dev Hub to create the org in (default: config.scratch.targetDevHub, else the default Dev Hub of the Salesforce CLI)')
+    .option('--edition <edition>', 'Salesforce edition of the org, such as developer or enterprise (default: config.scratch.edition). Not with --snapshot or --source-org')
+    .option('--snapshot <name>', 'Scratch org snapshot to create the org from, passed to the Salesforce CLI as it is (default: config.scratch.snapshot). Not with --edition or --source-org')
+    .option('--source-org <orgId>', '15-character id of the org whose shape the new org gets (default: config.scratch.sourceOrg). Not with --edition or --snapshot')
+    .option('--release <preview|previous>', 'Salesforce release of the org, when it is not the one of the Dev Hub (default: config.scratch.release)');
+}
+
+function createFlags(options) {
+  return Object.fromEntries(CREATE_FLAGS.filter((key) => options[key] !== undefined).map((key) => [key, options[key]]));
+}
+
 export function registerScratchCommand(program) {
   const scratch = program
     .command('scratch')
     .description('Create, delete, list, and pool Salesforce scratch orgs');
 
-  scratch
-    .command('create')
-    .description('Create a scratch org from the configured definition file')
-    .option('--alias <alias>', 'Alias for the new scratch org')
-    .option('--days <n>', 'Duration in days (1-30)', (v) => parseInt(v, 10))
+  withCreateOptions(
+    scratch
+      .command('create')
+      .description('Create a scratch org from the configured definition file, or from an edition, a snapshot or the shape of another org')
+      .option('--alias <alias>', 'Alias for the new scratch org')
+      .option('--days <n>', 'Duration in days (1-30)', (v) => parseInt(v, 10)),
+  )
     .option('--json', 'Emit structured JSON to stdout')
     .action(async (options) => {
       const jsonMode = !!options.json;
@@ -24,7 +41,7 @@ export function registerScratchCommand(program) {
         const spinner = jsonMode ? null : ora('Creating scratch org…').start();
         let org;
         try {
-          org = await createScratch(config, { alias: options.alias, durationDays: options.days });
+          org = await createScratch(config, { alias: options.alias, durationDays: options.days, ...createFlags(options) });
           spinner?.succeed(`Scratch org created${org.username ? `: ${org.username}` : ''}`);
         } catch (err) {
           spinner?.fail('Scratch creation failed');
@@ -125,10 +142,12 @@ export function registerScratchCommand(program) {
       }
     });
 
-  pool
-    .command('fill')
-    .description('Create scratch orgs until the pool reaches the configured size')
-    .option('--size <n>', 'Desired pool size (overrides config.scratch.poolSize)', (v) => parseInt(v, 10))
+  withCreateOptions(
+    pool
+      .command('fill')
+      .description('Create scratch orgs until the pool reaches the configured size')
+      .option('--size <n>', 'Desired pool size (overrides config.scratch.poolSize)', (v) => parseInt(v, 10)),
+  )
     .option('--json', 'Emit structured JSON to stdout')
     .action(async (options) => {
       const jsonMode = !!options.json;
@@ -137,7 +156,7 @@ export function registerScratchCommand(program) {
         const spinner = jsonMode ? null : ora('Filling scratch org pool…').start();
         let result;
         try {
-          result = await ensurePool(config, { desiredSize: options.size });
+          result = await ensurePool(config, { desiredSize: options.size, ...createFlags(options) });
           spinner?.succeed(`Pool filled (+${result.created}, ${result.members.length}/${result.size})`);
         } catch (err) {
           spinner?.fail('Pool fill failed');

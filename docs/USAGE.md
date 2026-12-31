@@ -3190,8 +3190,15 @@ processed some rows and rejected others — a half-loaded data set is not a succ
 
 Create, delete, list, and pool scratch orgs. A pre-created pool is tracked in `.sfdt/scratch-pool.json`.
 
+`sfdt scratch` is a convenience on top of `sf org create scratch`, `sf org delete scratch` and `sf org list`: it adds the project's defaults from `.sfdt/config.json`, the pool, and a confirmation before a delete. It passes on the flags below and nothing else; for anything more (`--wait`, `--no-namespace`, `--async`, creating or listing snapshots) use the Salesforce CLI itself.
+
 ```bash
 sfdt scratch create --alias feature-x --days 7
+sfdt scratch create --target-dev-hub team-hub --edition developer
+sfdt scratch create --snapshot nightly-base        # from a scratch org snapshot
+sfdt scratch create --source-org 00D5g0000012345   # with the shape of another org
+sfdt scratch create --release preview
+sfdt scratch pool fill --snapshot nightly-base     # the same flags work for the pool
 sfdt scratch list
 sfdt scratch pool status
 sfdt scratch pool fill                              # top the pool up to its configured size
@@ -3213,8 +3220,21 @@ sfdt scratch delete feature-x --yes
 | `--alias <name>` | Alias for a newly-created scratch org |
 | `--days <n>` | Scratch-org duration in days |
 | `--size <n>` | Pool size for `pool fill` |
+| `--target-dev-hub <alias>` | For `create` and `pool fill`: the Dev Hub to create the org in. Default: `scratch.targetDevHub`, else the Salesforce CLI's own default Dev Hub |
+| `--edition <edition>` | For `create` and `pool fill`: the edition of the org, such as `developer` or `enterprise`. Default: `scratch.edition` |
+| `--snapshot <name>` | For `create` and `pool fill`: the scratch org snapshot to create the org from. Default: `scratch.snapshot` |
+| `--source-org <orgId>` | For `create` and `pool fill`: the 15-character id of the org whose shape the new org gets. Default: `scratch.sourceOrg` |
+| `--release <preview\|previous>` | For `create` and `pool fill`: the Salesforce release of the org, when it is not the Dev Hub's. Default: `scratch.release` |
 | `-y, --yes` | For `delete`: skip the confirmation prompt (required non-interactively). Deleting an org is irreversible |
 | `--json` | Emit machine-readable output |
+
+**Where the values come from.** Each of the five comes from its flag, else from the key of the same meaning under `scratch` in `.sfdt/config.json` (`targetDevHub`, `edition`, `snapshot`, `sourceOrg`, `release`; an empty string means not set), else it is not sent and the Salesforce CLI decides. A flag wins over the config. All values are passed to `sf org create scratch` as they are: the Salesforce CLI and the Dev Hub decide whether an edition, a release or a snapshot name is valid.
+
+**Edition, snapshot and source org exclude each other** in the Salesforce CLI. Give one of the three flags and the config values of all three are left out, so `--edition developer` works in a project whose config names a snapshot. Two of the flags in one call are refused, and so is a config with two of the keys when no flag chooses.
+
+**The definition file** (`scratch.definitionFile`, default `config/project-scratch-def.json`) is sent as before. Only when the org is made from an edition, a snapshot or a source org, and the file is not there, is it left out, so a project without a definition file can create such an org.
+
+**Snapshots are passed through.** sfdt hands the snapshot's name to the Salesforce CLI and does nothing else with it: it does not create, list or delete snapshots (`sf org create snapshot`, `sf org list snapshot`, `sf org delete snapshot`), and it does not read the definition file. With a snapshot, Salesforce CLI 2.161.16 refuses a definition file that has one of `features`, `orgPreferences`, `edition`, `sourceOrg`, `settingsPath` or `releaseVersion`; point `scratch.definitionFile` at a file without them.
 
 **Dev Hub authorised through an External Client App.** Scratch org signup cannot copy an External
 Client App into the new org, so `create` and `pool fill` fail with signup error `C-1016`. sfdt then

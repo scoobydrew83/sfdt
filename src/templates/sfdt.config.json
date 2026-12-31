@@ -126,7 +126,12 @@
   "scratch": {
     "definitionFile": "config/project-scratch-def.json",
     "durationDays": 7,
-    "poolSize": 0
+    "poolSize": 0,
+    "targetDevHub": "",
+    "edition": "",
+    "snapshot": "",
+    "sourceOrg": "",
+    "release": ""
   },
   "ci": {
     "authMethod": "jwt",

@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sfdt apex capture` that runs `sfdt deploy`, `rollback` or `release`. `docs/MCP.md` says how to add Certinia's
   `@certinia/apex-log-mcp` for log analysis; the plugin does not start it.
 
+- **Scratch orgs from a Dev Hub, an edition, a snapshot, another org's shape or a release** (U128, V15):
+  `sfdt scratch create` and `sfdt scratch pool fill` take `--target-dev-hub`, `--edition`, `--snapshot`,
+  `--source-org` and `--release` and pass them to `sf org create scratch`. Each defaults to a new key under
+  `scratch` in `.sfdt/config.json` (`targetDevHub`, `edition`, `snapshot`, `sourceOrg`, `release`); a flag wins,
+  and one of `--edition`, `--snapshot` and `--source-org` leaves the config values of all three out. With one
+  of these three, a definition file that is not there is left out instead of failing the create.
+
 ### Changed
 
 - **User trace flags go through `sf apex trace`** (U122, U165, V14, V19): `sfdt apex trace start`, `list` and

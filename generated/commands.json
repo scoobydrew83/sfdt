@@ -4050,7 +4050,7 @@
             "scratch",
             "create"
           ],
-          "description": "Create a scratch org from the configured definition file",
+          "description": "Create a scratch org from the configured definition file, or from an edition, a snapshot or the shape of another org",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -4068,6 +4068,41 @@
               "required": false,
               "default": null,
               "description": "Duration in days (1-30)"
+            },
+            {
+              "flags": "--target-dev-hub <alias>",
+              "name": "targetDevHub",
+              "required": false,
+              "default": null,
+              "description": "Dev Hub to create the org in (default: config.scratch.targetDevHub, else the default Dev Hub of the Salesforce CLI)"
+            },
+            {
+              "flags": "--edition <edition>",
+              "name": "edition",
+              "required": false,
+              "default": null,
+              "description": "Salesforce edition of the org, such as developer or enterprise (default: config.scratch.edition). Not with --snapshot or --source-org"
+            },
+            {
+              "flags": "--snapshot <name>",
+              "name": "snapshot",
+              "required": false,
+              "default": null,
+              "description": "Scratch org snapshot to create the org from, passed to the Salesforce CLI as it is (default: config.scratch.snapshot). Not with --edition or --source-org"
+            },
+            {
+              "flags": "--source-org <orgId>",
+              "name": "sourceOrg",
+              "required": false,
+              "default": null,
+              "description": "15-character id of the org whose shape the new org gets (default: config.scratch.sourceOrg). Not with --edition or --snapshot"
+            },
+            {
+              "flags": "--release <preview|previous>",
+              "name": "release",
+              "required": false,
+              "default": null,
+              "description": "Salesforce release of the org, when it is not the one of the Dev Hub (default: config.scratch.release)"
             },
             {
               "flags": "--json",
@@ -4187,6 +4222,41 @@
                   "required": false,
                   "default": null,
                   "description": "Desired pool size (overrides config.scratch.poolSize)"
+                },
+                {
+                  "flags": "--target-dev-hub <alias>",
+                  "name": "targetDevHub",
+                  "required": false,
+                  "default": null,
+                  "description": "Dev Hub to create the org in (default: config.scratch.targetDevHub, else the default Dev Hub of the Salesforce CLI)"
+                },
+                {
+                  "flags": "--edition <edition>",
+                  "name": "edition",
+                  "required": false,
+                  "default": null,
+                  "description": "Salesforce edition of the org, such as developer or enterprise (default: config.scratch.edition). Not with --snapshot or --source-org"
+                },
+                {
+                  "flags": "--snapshot <name>",
+                  "name": "snapshot",
+                  "required": false,
+                  "default": null,
+                  "description": "Scratch org snapshot to create the org from, passed to the Salesforce CLI as it is (default: config.scratch.snapshot). Not with --edition or --source-org"
+                },
+                {
+                  "flags": "--source-org <orgId>",
+                  "name": "sourceOrg",
+                  "required": false,
+                  "default": null,
+                  "description": "15-character id of the org whose shape the new org gets (default: config.scratch.sourceOrg). Not with --edition or --snapshot"
+                },
+                {
+                  "flags": "--release <preview|previous>",
+                  "name": "release",
+                  "required": false,
+                  "default": null,
+                  "description": "Salesforce release of the org, when it is not the one of the Dev Hub (default: config.scratch.release)"
                 },
                 {
                   "flags": "--json",
