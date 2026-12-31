@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { sfApiFetch, SOAP_SID_SENTINEL, type SfApiFetchRequest } from '../lib/sf-api-proxy.js';
 import { createOauth, SIGN_IN_APPS_KEY, type Oauth, type OauthToken } from '../lib/sf-oauth.js';
-import { resolveStreamSession } from '../lib/sf-stream-worker.js';
+import { handleStreamPort, resolveStreamSession, type StreamPort } from '../lib/sf-stream-worker.js';
 import { SF_API_VERSION } from '../lib/api-version.js';
 
 const HOST = 'x.my.salesforce.com';
@@ -574,6 +574,95 @@ describe('event streaming', () => {
       w.session.data[`sfdtSignIn_${HOST}`] = { ...storedToken('00D000000000002!TOKEN-OTHER-ORG'), orgId: '00D000000000002AAA' };
     });
     expect(await resolveStreamSession(LIGHTNING, streamDeps(w))).toBeNull();
+  });
+
+  async function openStream(w: World): Promise<{
+    sent: Array<{ channel: string; bearer: string }>;
+    statuses: Array<{ status: string; isError: boolean }>;
+    answerConnect: () => Promise<void>;
+    unsubscribe: () => Promise<void>;
+  }> {
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const sent: Array<{ channel: string; bearer: string }> = [];
+    const statuses: Array<{ status: string; isError: boolean }> = [];
+    let release = (): void => {};
+    w.cookies = {};
+    w.answer = (call) =>
+      call.url.includes('/cometd/')
+        ? { status: 200, body: JSON.stringify([{ channel: JSON.parse(call.body)[0].channel, clientId: 'client-1', successful: true }]) }
+        : { status: 200, body: '{}' };
+    const answer = w.fetchImpl as unknown as (input: string, init?: RequestInit) => Promise<Response>;
+    w.fetchImpl = (async (input: string, init: RequestInit = {}) => {
+      if (input.includes('/cometd/')) {
+        const channel = JSON.parse(String(init.body))[0].channel as string;
+        const bearer = (((init.headers ?? {}) as Record<string, string>).Authorization ?? '').replace(/^Bearer /, '');
+        sent.push({ channel, bearer });
+        if (channel === '/meta/connect') await new Promise<void>((resolve) => (release = resolve));
+      }
+      return answer(input, init);
+    }) as unknown as typeof fetch;
+    let onMessage = (_message: unknown): void => {};
+    const port: StreamPort = {
+      postMessage: (message) => {
+        const { type, status, isError } = message as { type: string; status: string; isError: boolean };
+        if (type === 'status') statuses.push({ status, isError });
+      },
+      onMessage: { addListener: (cb) => void (onMessage = cb) },
+      onDisconnect: { addListener: () => {} },
+    };
+    handleStreamPort(port, streamDeps(w));
+    onMessage({ cmd: 'subscribe', channelPath: '/event/Order__e', targetOrigin: LIGHTNING });
+    await tick();
+    expect(sent).toEqual([
+      { channel: '/meta/handshake', bearer: TOKEN },
+      { channel: '/meta/subscribe', bearer: TOKEN },
+      { channel: '/meta/connect', bearer: TOKEN },
+    ]);
+    sent.length = 0;
+    return {
+      sent,
+      statuses,
+      answerConnect: async () => {
+        release();
+        await tick();
+      },
+      unsubscribe: async () => {
+        onMessage({ cmd: 'unsubscribe' });
+        release();
+        await tick();
+      },
+    };
+  }
+
+  it('U147: a stream that was opened with the token goes on while the sign-in stands', async () => {
+    const w = world();
+    const stream = await openStream(w);
+    await stream.answerConnect();
+    expect(stream.sent).toEqual([{ channel: '/meta/connect', bearer: TOKEN }]);
+    await stream.unsubscribe();
+    expect(stream.statuses.filter((s) => s.isError)).toEqual([]);
+  });
+
+  it('U147: a stream that was opened with the token sends nothing more after Sign out', async () => {
+    const w = world();
+    const stream = await openStream(w);
+    expect(await w.oauth.signOut(HOST)).toMatchObject({ ok: true, wasSignedIn: true });
+    await stream.answerConnect();
+    await stream.unsubscribe();
+    expect(stream.sent).toEqual([]);
+    expect(stream.statuses.filter((s) => s.isError)).toEqual([
+      { status: expect.stringMatching(/sign-in that this stream was opened with has ended/), isError: true },
+    ]);
+    expect(JSON.stringify(stream.statuses)).not.toContain('TOKEN-');
+  });
+
+  it('U147: a stream that was opened with a token sends nothing more after the token was renewed', async () => {
+    const w = world();
+    const stream = await openStream(w);
+    expect((await w.oauth.renew(storedToken()))?.accessToken).toBe(RENEWED);
+    await stream.answerConnect();
+    await stream.unsubscribe();
+    expect(stream.sent).toEqual([]);
   });
 
   it('U147: opens nothing when neither the session nor the token is accepted', async () => {
