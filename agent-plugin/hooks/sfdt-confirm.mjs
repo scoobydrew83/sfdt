@@ -300,7 +300,8 @@ const SFDT_PACKAGE = /^(?:sfdt|@sfdt\/cli)(?:@[A-Za-z0-9_.-]+)?$/i;
 /**
  * A plain single sfdt call: one simple command made of PLAIN characters whose
  * program is sfdt (`sfdt`, a path that ends in `sfdt` or `sfdt.js`,
- * `node <path>/sfdt.js`, `npx sfdt`, `npx @sfdt/cli`).
+ * `node <path>/sfdt.js`, `npx sfdt`, `npx @sfdt/cli`). A call with the word
+ * `capture` is not one: `sfdt apex capture -- <command>` runs that command.
  *
  * @returns {null | { gated: string|null, file: string|null }} null when the
  *   text is not one; `gated`: the gated subcommand it runs for real, or null
@@ -329,6 +330,8 @@ function plainSfdtCall(text) {
   } else if (words[0] === 'npx' && words[1] && SFDT_PACKAGE.test(words[1])) from = 2;
   else return null;
   const args = words.slice(from);
+  // GUARD(test: test/agent-plugin.test.js::G21: asks through the hook process, as both agents): sfdt apex capture runs the command written after it, so the call is read as any other command
+  if (args.some((word) => word.toLowerCase() === 'capture')) return null;
   // GUARD(test: test/agent-plugin.test.js::G04: asks before the plain call): capitals must not hide a gated word
   const gated = (word) => (GATED_SUBCOMMANDS.includes(word.toLowerCase()) ? word.toLowerCase() : null);
   const first = args[0];

@@ -785,6 +785,11 @@ sfdt apex run --file scripts/apex/reset-flags.apex
 echo 'System.debug(UserInfo.getUserName());' | sfdt apex run
 sfdt apex run --file scripts/apex/reset-flags.apex --debug-level DETAIL
 sfdt apex run --file scripts/apex/reset-flags.apex --category-level Apex_code=FINEST --category-level Db=FINE
+
+# Capture: run a command and keep the debug logs it left (mutating — a trace flag is created and deleted)
+sfdt apex capture -- sf apex run --file scripts/apex/reset-flags.apex
+sfdt apex capture --org qa --user integration@example.com --wait 30 -- npm run e2e
+sfdt apex capture --json -- sf apex run test --tests AccountServiceTest --synchronous
 ```
 
 **Options:**
@@ -807,6 +812,12 @@ sfdt apex run --file scripts/apex/reset-flags.apex --category-level Apex_code=FI
 | `run --file <path>` | Apex file to execute; without it, code is read from stdin (piped input) |
 | `run --debug-level <level>` | Level of the debug log that comes back with the result, passed to `sf apex run`: `NONE`, `DEBUGONLY`, `DB`, `PROFILING`, `CALLOUT` or `DETAIL` |
 | `run --category-level <Category=Level>` | Log level of one category of that log, passed to `sf apex run`; repeat it for more categories. Not together with `--debug-level` |
+| `capture -- <command> [arguments...]` | The command to run. Everything after `--` is passed as it is and started without a shell; without `--` nothing runs |
+| `capture --user <username>` | Whose logs to capture (default: the org's authenticated user) |
+| `capture --level <developerName>` | DebugLevel of the trace flag sfdt creates (default `SFDT_Trace`, created on demand) |
+| `capture --duration <minutes>` | Longest life of the trace flag sfdt creates (default 60). It is deleted when the command ends |
+| `capture --wait <seconds>` | How long to wait for logs that arrive after the command ended (default 10; `0` reads once) |
+| `capture --max <n>` | Save at most this many logs (default 20) |
 
 **A trace flag for a class or trigger** sets the log levels of that code. It writes no log of its own: a user trace flag (`sfdt apex trace start`) is still needed to get a log. sfdt writes it through the Tooling API, because `sf apex trace create` offers only the log types `DEVELOPER_LOG` and `USER_DEBUG`, and the org accepts neither for a class or trigger (checked with Salesforce CLI 2.161.16 at API 68.0). A class or trigger of your own code wins over one of the same name in an installed package.
 
@@ -817,6 +828,17 @@ sfdt apex run --file scripts/apex/reset-flags.apex --category-level Apex_code=FI
 `--debug-level` and `--category-level` change the returned log only while the user has no active trace flag. **An active trace flag wins:** the org then writes the log with the levels of the flag's debug level, whatever these two options say (checked with Salesforce CLI 2.161.16 at API 68.0). Stop the flag (`sfdt apex trace stop`) to get the levels you asked for. A level or category the Salesforce CLI does not know is refused with its message.
 
 Only logs generated *after* `apex logs watch` starts are streamed; pre-existing logs are skipped.
+
+**`sfdt apex capture -- <command>`** creates a `USER_DEBUG` trace flag for the user, runs the command, deletes the flag, and then saves the debug logs that user produced while the command ran, with a governor-limit summary.
+
+- **The trace flag always goes away.** It is deleted when the command ends, whether it succeeded, failed or could not be started, on Ctrl+C and on a termination signal, and before the logs are read, so that a failure while reading them cannot leave it behind. A signal is passed on to the command. After a signal no logs are collected. If the delete itself fails, the output names the flag and the command that removes it. Only a kill that cannot be caught (`SIGKILL`, a power cut) leaves the flag; it then runs out after `--duration` minutes.
+- **An active flag of the user is used and left alone**, whoever made it: sfdt creates none and deletes none. The logs then have the levels of that flag. If it runs out before the command ends, the output says so, since what ran after that left no log.
+- **Which logs.** Those of the traced user that started while the command ran, by the org's clock. Everything that user did in that time is included, also from another session. Logs arrive a little after the request that wrote them, so sfdt reads again every two seconds until two reads agree, for at most `--wait` seconds. No logs is not an error.
+- **Where.** `<logDir>/apex-capture/<time>-<pid>/<logId>.log` and a `summary.json` beside them (`logDir` from `.sfdt/config.json`, default `logs`). Files are readable by the owner only (`0600`, folders `0700`) and the folder gets a `.gitignore`: a debug log can hold record data. A log folder that is a link out of the project is refused.
+- **Limits.** The summary gives, for each governor limit and namespace, the highest use in one log (`Number of SOQL queries: 12 out of 100`). The `SFDT_Trace` level writes these lines. A level without Apex profiling at `INFO` or finer does not; the output then says that no limits were in the log.
+- **Exit code and output.** The exit code is the command's (127 when it does not exist, 128 plus the signal number when a signal ended it). Its output is passed through; sfdt writes its own lines to stderr. With `--json`, stdout holds only the envelope (`status` is the exit code; `result` has `exitCode`, `traceFlag`, `logs`, `limits`, `logDir`, and `warnings` beside it), and the command's stdout goes to stderr.
+
+There is no MCP tool for `capture`: it would let an agent run any command.
 
 ---
 

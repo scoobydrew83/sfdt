@@ -9,7 +9,9 @@ const log = process.env.SCRIPTED_SF_LOG;
 const before = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
 fs.appendFileSync(log, JSON.stringify(argv) + '\\n');
 const rules = JSON.parse(fs.readFileSync(process.env.SCRIPTED_SF_RULES, 'utf8'));
-const fits = (rule, args) => rule.match.every((word, i) => args[i] === word) && (rule.has ?? []).every((word) => args.includes(word));
+const fits = (rule, args) => rule.match.every((word, i) => args[i] === word)
+  && (rule.has ?? []).every((word) => args.includes(word))
+  && (rule.text ?? []).every((part) => args.some((arg) => arg.includes(part)));
 const rule = rules.find((r) => fits(r, argv));
 if (!rule) {
   process.stderr.write('scripted sf: no rule for ' + argv.join(' ') + '\\n');
@@ -20,7 +22,10 @@ const answers = rule.answers ?? [rule];
 const answer = answers[Math.min(earlier, answers.length - 1)];
 const end = () => {
   if (answer.stderr) process.stderr.write(answer.stderr);
-  if (answer.stdout !== undefined) process.stdout.write(typeof answer.stdout === 'string' ? answer.stdout : JSON.stringify(answer.stdout));
+  if (answer.stdout !== undefined) {
+    const text = typeof answer.stdout === 'string' ? answer.stdout : JSON.stringify(answer.stdout);
+    process.stdout.write(text.replaceAll('__NOW__', new Date().toISOString()).replaceAll('__IN_AN_HOUR__', new Date(Date.now() + 3600000).toISOString()));
+  }
   process.exit(answer.exitCode ?? 0);
 };
 if (answer.sleepMs) setTimeout(end, answer.sleepMs);

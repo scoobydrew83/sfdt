@@ -1,3 +1,4 @@
+import path from 'path';
 import chalk from 'chalk';
 import ora from 'ora';
 import { loadConfig } from '../lib/config.js';
@@ -11,6 +12,7 @@ import {
   runAnonymous,
   DEFAULT_DEBUG_LEVEL,
 } from '../lib/apex-runner.js';
+import { captureApex } from '../lib/apex-capture.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
 
@@ -33,14 +35,14 @@ function makeAction(label, fn, { spin = true } = {}) {
       const spinner = jsonMode || !spin ? null : ora(`${label} (${org})…`).start();
       let result;
       try {
-        result = await fn(org, options, ...positionals);
+        result = await fn(org, options, ...positionals, config, cliArgs[cliArgs.length - 1]);
         spinner?.succeed(`${label} — done`);
       } catch (err) {
         spinner?.fail(`${label} failed`);
         throw err;
       }
       if (jsonMode) {
-        emitJson(result.payload ?? result);
+        emitJson(result.payload ?? result, result.envelope);
       } else if (result?.print) {
         result.print();
       } else {
@@ -288,5 +290,68 @@ export function registerApexCommand(program) {
           },
         };
       }),
+    );
+
+  apex
+    .command('capture')
+    .description('Run a command and save the Apex debug logs its user produced meanwhile, with a governor-limit summary. Creates a user trace flag for the run and always deletes it; an active flag of the user is used and left alone. The exit code is the command\'s')
+    .usage('[options] -- <command> [arguments...]')
+    .argument('<command...>', 'The command and its arguments, after "--". It is started without a shell and its arguments are passed as they are')
+    .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
+    .option('--user <username>', 'Username whose logs to capture (defaults to the authenticated user)')
+    .option('--level <developerName>', `DebugLevel DeveloperName of the trace flag sfdt creates (default: ${DEFAULT_DEBUG_LEVEL}, created if missing)`)
+    .option('--duration <minutes>', 'Longest life of the trace flag sfdt creates; it is deleted when the command ends', '60')
+    .option('--wait <seconds>', 'How long to wait for logs that arrive after the command ended', '10')
+    .option('--max <n>', 'Save at most this many logs', '20')
+    .option('--json', 'Emit one JSON envelope on stdout; the output of the command goes to stderr')
+    .action(
+      makeAction(
+        'Capture Apex logs',
+        async (org, options, command, config, cli) => {
+          let program = cli;
+          while (program.parent) program = program.parent;
+          if (!program.rawArgs.includes('--')) {
+            throw new Error('Put "--" before the command: sfdt apex capture [options] -- <command> [arguments...]');
+          }
+          const note = (text) => console.error(chalk.dim(text));
+          const { result, warnings } = await captureApex(org, {
+            command,
+            user: options.user,
+            debugLevel: options.level ?? DEFAULT_DEBUG_LEVEL,
+            durationMinutes: Number(options.duration),
+            waitSeconds: Number(options.wait),
+            maxLogs: Number(options.max),
+            projectRoot: config._projectRoot,
+            logDir: config.logDir ?? path.join(config._projectRoot, 'logs'),
+            childStdout: options.json ? 2 : 'inherit',
+            onNote: note,
+          });
+          return {
+            payload: result,
+            envelope: { warnings, exitCode: result.exitCode },
+            exitCode: result.exitCode,
+            print: () => {
+              if (result.commandError) console.error(chalk.red(`The command could not be run: ${result.commandError}`));
+              for (const warning of warnings) console.error(chalk.yellow(warning));
+              if (result.logs.length > 0) {
+                console.error(chalk.green(`${result.logs.length} debug log(s) of ${result.user} saved in ${path.relative(process.cwd(), result.logDir) || '.'}`));
+                for (const l of result.logs) {
+                  console.error(`  ${l.id}  ${String(l.operation ?? '').padEnd(24)} ${l.status ?? ''} (${l.lengthBytes ?? '?'} B)`);
+                }
+              }
+              if (result.limitsNote) {
+                console.error(chalk.yellow(result.limitsNote));
+              } else {
+                console.error(chalk.bold('Governor limits, highest use in one log:'));
+                for (const row of result.limits.filter((r) => r.used > 0)) {
+                  console.error(`  ${row.namespace}  ${row.name}: ${row.used} out of ${row.limit}  (${row.logId})`);
+                }
+                if (result.limits.every((r) => r.used === 0)) console.error(chalk.dim('  None of the limits in the logs was used.'));
+              }
+            },
+          };
+        },
+        { spin: false },
+      ),
     );
 }

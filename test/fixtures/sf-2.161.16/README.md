@@ -369,3 +369,13 @@ CLI version changes or an org check runs.
   with `--category-level Apex_code=FINEST --category-level Db=NONE`, and with a category the CLI does
   not know, captured from a Developer Edition scratch org at API 68.0 while the user had no active
   trace flag, then scrubbed (user id and username are placeholders).
+- `data-query-apexlog.json`: `sf data query --query "SELECT Id, LogUserId, Operation, Request, Status,
+  LogLength, DurationMilliseconds, StartTime FROM ApexLog …" --json` from the same scratch org after
+  three test runs, then scrubbed (log ids and the user id are placeholders).
+- `apex-get-log.json`: `sf apex get log --log-id <id> --json` for one of those logs, written while
+  the user had a `USER_DEBUG` trace flag with the `SFDT_Trace` debug level (Apex profiling at INFO);
+  it holds the `LIMIT_USAGE_FOR_NS` block that `sfdt apex capture` reads. Scrubbed (user id, username
+  and class id are placeholders).
+- `api-request-rest-services-data.json`: `sf api request rest /services/data --json` from the same
+  org, cut down to the two response headers kept here and the last entry of the body. `sfdt apex
+  capture` reads the org's clock from `result.headers.date`.

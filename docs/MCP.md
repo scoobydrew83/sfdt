@@ -656,6 +656,8 @@ Executes Anonymous Apex in the org from a project file or inline code, and retur
 * **Arguments:** `org`, `file` (project-relative path) or `apexCode` (inline), `debugLevel` (`NONE`, `DEBUGONLY`, `DB`, `PROFILING`, `CALLOUT` or `DETAIL`) or `categoryLevels` (array of `Category=Level`), not both, `confirmExecution` (**required**).
 * `debugLevel` and `categoryLevels` are passed to `sf apex run`. An active trace flag of the user wins over them: the log then has the levels of the flag.
 
+`sfdt apex capture -- <command>` (run a command and save the debug logs it left, see [USAGE.md](./USAGE.md)) has no MCP tool: it would run any command the caller names.
+
 ---
 
 ### 5. Context Budget Governance & Parking
@@ -735,6 +737,32 @@ that folder), and `agent-plugin/skills` points outside `agent-plugin/`, so such 
 no skills. The MCP server entry and the hook do not depend on the link. Where the skills are missing,
 `sfdt skills export --target claude` writes them into the project's `.claude/skills/`.
 
+**Analysing a debug log: a server you add yourself.** sfdt saves debug logs (`sfdt apex logs get`,
+`sfdt apex capture`) and sums up their governor limits; it has no tools that read a log for slow
+methods, queries or its call tree. Certinia's
+[`@certinia/apex-log-mcp`](https://github.com/certinia/debug-log-analyzer-mcp) (BSD-3-Clause; 2.1.0
+when this was written; needs Node.js 22 or later) is an MCP server that does, from a log file on
+disk such as the ones `sfdt apex capture` writes. The plugin does not contain it and does not start
+it: `agent-plugin/.mcp.json` lists only sfdt. To use it, add it to your client's MCP configuration
+yourself. This is the entry its README gives, with `--read-only` added:
+
+```json
+{
+  "mcpServers": {
+    "apex-log-mcp": {
+      "command": "npx",
+      "args": ["-y", "@certinia/apex-log-mcp", "--read-only"]
+    }
+  }
+}
+```
+
+It is another project's code, run under your account: read its README before you add it. Besides
+the tools that analyse a file, it has tools that run Anonymous Apex and create trace flags in an org
+through the Salesforce CLI. `--read-only`, as above, refuses those two; its README also describes
+`--deny-orgs` and `--deny-org-writes`. sfdt's confirmation hook and `confirmExecution` do not cover
+its tools. sfdt has not been tested together with it.
+
 **The hook.** `agent-plugin/hooks/sfdt-confirm.mjs` asks for the person's confirmation before a call
 it takes for `sfdt deploy`, `sfdt rollback` or `sfdt release`. The plugin's hook files send it two
 kinds of call: a command for the agent's `Bash` tool, and a call to one of the MCP tools
@@ -768,8 +796,8 @@ to a production org needs.
 `"ship": "sfdt deploy --org prod"` and whose `scripts/ship.sh` runs `sfdt deploy --org prod`:
 
 - a direct call: `sfdt deploy --org prod`, `sfdt rollback --org prod`, `sfdt release 1.2.0`;
-- a `package.json` script that runs one: `npm run ship`;
-- a shell script it can read that runs one: `bash scripts/ship.sh`;
+- one of these run by `sfdt apex capture`: `sfdt apex capture -- sfdt deploy --org prod`;
+- a script that runs one: `npm run ship` (in `package.json`), `bash scripts/ship.sh` (a file it can read);
 - a call to one of the four MCP tools. None of them takes `dryRun`, and they are asked about with it
   as well.
 

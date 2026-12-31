@@ -189,7 +189,7 @@ async function createTraceFlagRecord(orgAlias, { entityId, logType, debugLevelId
   ]);
 }
 
-async function deleteTraceFlag(orgAlias, id) {
+export async function deleteTraceFlag(orgAlias, id) {
   await sfTrace(['delete', '--trace-flag-id', flagValue(id, 'The trace flag id'), '--target-org', flagValue(orgAlias, 'The org')], () =>
     sfJson([
       'data', 'delete', 'record', '--use-tooling-api', '--sobject', 'TraceFlag',

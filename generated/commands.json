@@ -949,6 +949,76 @@
             }
           ],
           "subcommands": []
+        },
+        {
+          "id": "apex capture",
+          "path": [
+            "apex",
+            "capture"
+          ],
+          "description": "Run a command and save the Apex debug logs its user produced meanwhile, with a governor-limit summary. Creates a user trace flag for the run and always deletes it; an active flag of the user is used and left alone. The exit code is the command's",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [
+            {
+              "name": "command",
+              "required": true,
+              "variadic": true,
+              "description": "The command and its arguments, after \"--\". It is started without a shell and its arguments are passed as they are"
+            }
+          ],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--user <username>",
+              "name": "user",
+              "required": false,
+              "default": null,
+              "description": "Username whose logs to capture (defaults to the authenticated user)"
+            },
+            {
+              "flags": "--level <developerName>",
+              "name": "level",
+              "required": false,
+              "default": null,
+              "description": "DebugLevel DeveloperName of the trace flag sfdt creates (default: SFDT_Trace, created if missing)"
+            },
+            {
+              "flags": "--duration <minutes>",
+              "name": "duration",
+              "required": false,
+              "default": "60",
+              "description": "Longest life of the trace flag sfdt creates; it is deleted when the command ends"
+            },
+            {
+              "flags": "--wait <seconds>",
+              "name": "wait",
+              "required": false,
+              "default": "10",
+              "description": "How long to wait for logs that arrive after the command ended"
+            },
+            {
+              "flags": "--max <n>",
+              "name": "max",
+              "required": false,
+              "default": "20",
+              "description": "Save at most this many logs"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit one JSON envelope on stdout; the output of the command goes to stderr"
+            }
+          ],
+          "subcommands": []
         }
       ],
       "mutating": true,

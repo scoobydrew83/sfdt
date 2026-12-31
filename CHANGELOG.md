@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other. The MCP tool `sfdt_apex_run` takes `debugLevel` and `categoryLevels`. An active trace flag of the user
   wins over both.
 
+- **`sfdt apex capture -- <command>`** (G21): runs a command under a user trace flag and saves the Apex debug logs
+  that user produced meanwhile under `<logDir>/apex-capture/`, readable by the owner only, with a governor-limit
+  summary. The flag is deleted when the command ends, also when it fails, on Ctrl+C and on a termination signal;
+  an active flag of the user is used and left alone. The exit code is the command's, and with `--json` stdout
+  holds only the envelope. There is no MCP tool for it. The agent plugin's confirmation hook asks about a
+  `sfdt apex capture` that runs `sfdt deploy`, `rollback` or `release`. `docs/MCP.md` says how to add Certinia's
+  `@certinia/apex-log-mcp` for log analysis; the plugin does not start it.
+
 ### Changed
 
 - **User trace flags go through `sf apex trace`** (U122, U165, V14, V19): `sfdt apex trace start`, `list` and
