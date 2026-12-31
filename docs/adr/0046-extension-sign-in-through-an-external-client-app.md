@@ -78,6 +78,12 @@ Facts this decision rests on. They were tried on a scratch org with API 68.0, ex
   and the error says to sign in again.
 - Sign out revokes the token at Salesforce and removes it here. It is removed here also when the revoke call fails, and the page
   then says that the revoke failed. Removing an app, or giving an org another consumer key, signs out first.
+- Sign out, Remove and another consumer key cancel a sign-in or a renewal that is running for the host. The worker counts these
+  endings for each host in memory. A flow notes the count when it is asked for and compares it once before it exchanges the code,
+  once in the same step in which it stores the token, and once after the store. A flow that was cancelled stores nothing, gives a
+  waiting call nothing and revokes a token that came back, and the page that waits for it is told what cancelled it. The ending
+  sends the removal of the token, and the new list of apps, in the step that raises the count, so a call that comes later finds
+  neither the token nor the old app. A sign-in that starts afterwards runs on its own.
 
 **Errors**
 

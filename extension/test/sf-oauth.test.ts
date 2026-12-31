@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOauth, normalizeMyDomainHost, type OauthDeps } from '../lib/sf-oauth.js';
+import { sfApiFetch } from '../lib/sf-api-proxy.js';
 
 const HOST = 'acme.my.salesforce.com';
 const ORIGIN = `https://${HOST}`;
@@ -114,6 +115,62 @@ async function signedIn(w: World = world()): Promise<{ w: World; oauth: ReturnTy
   expect(await oauth.signIn(HOST)).toMatchObject({ ok: true });
   return { w, oauth };
 }
+
+interface Gate {
+  release: () => void;
+  reached: Promise<void>;
+}
+
+function gate(): { waiting: Promise<void>; arrive: () => void; handle: Gate } {
+  let release = (): void => {};
+  let arrive = (): void => {};
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const reached = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  return { waiting, arrive, handle: { release, reached } };
+}
+
+function held(w: World): Gate {
+  const { waiting, arrive, handle } = gate();
+  const original = w.launch.getMockImplementation() as (details: { url: string; interactive: boolean }) => Promise<string>;
+  w.launch.mockImplementationOnce(async (details: { url: string; interactive: boolean }) => {
+    arrive();
+    await waiting;
+    return original(details);
+  });
+  return handle;
+}
+
+function heldRequest(w: World, path: string): Gate {
+  const { waiting, arrive, handle } = gate();
+  const original = w.deps.fetchImpl as unknown as (input: string, init?: RequestInit) => Promise<Response>;
+  w.deps.fetchImpl = (async (input: string, init?: RequestInit) => {
+    if (new URL(input).pathname.endsWith(path)) {
+      arrive();
+      await waiting;
+    }
+    return original(input, init);
+  }) as unknown as typeof fetch;
+  return handle;
+}
+
+function heldStore(w: World): Gate {
+  const { waiting, arrive, handle } = gate();
+  const write = w.session.set;
+  w.session.set = async (items: Record<string, unknown>) => {
+    await write(items);
+    arrive();
+    await waiting;
+  };
+  return handle;
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+const revoked = (w: World): Array<string | null> =>
+  w.requests.filter((r) => r.url === `${ORIGIN}/services/oauth2/revoke`).map((r) => new URLSearchParams(r.body).get('token'));
 
 let consoleSpies: Array<ReturnType<typeof vi.spyOn>> = [];
 beforeEach(() => {
@@ -430,19 +487,6 @@ describe('a sign-in that must not succeed', () => {
 });
 
 describe('two flows at once', () => {
-  function held(w: World): { release: () => void } {
-    let release = (): void => {};
-    const original = w.launch.getMockImplementation() as (details: { url: string; interactive: boolean }) => Promise<string>;
-    w.launch.mockImplementationOnce(async (details: { url: string; interactive: boolean }) => {
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      return original(details);
-    });
-    return { release: () => release() };
-  }
-  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
-
   it('U136: two windows that sign in to one org share one flow', async () => {
     const w = world();
     const oauth = createOauth(w.deps);
@@ -506,6 +550,248 @@ describe('two flows at once', () => {
     await oauth.renew(old);
     expect((await oauth.renew(old))?.accessToken).toBe(TOKEN_TWO);
     expect(w.launch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a sign-out while a flow runs', () => {
+  const TOKEN_THREE = '00D000000000001!TOKEN-THREE-SECRET';
+  const OTHER_KEY = `${CLIENT_ID}.new`;
+  const cancelled = { ok: false, error: expect.stringMatching(/cancelled/i) };
+
+  async function renewing(): Promise<{
+    w: World;
+    oauth: ReturnType<typeof createOauth>;
+    renewal: Promise<unknown>;
+    gate: Gate;
+  }> {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    const gate = held(w);
+    const renewal = oauth.renew(old);
+    await gate.reached;
+    return { w, oauth, renewal, gate };
+  }
+
+  it('U147: Sign out while a renewal runs leaves no sign-in and gives the waiting request nothing', async () => {
+    const { w, oauth, renewal, gate } = await renewing();
+    expect(await oauth.signOut(HOST)).toEqual({ ok: true, host: HOST, wasSignedIn: true, revoked: true });
+    expect(await oauth.tokenFor(HOST)).toBeNull();
+    gate.release();
+    expect(await renewal).toBeNull();
+    expect(await oauth.tokenFor(HOST)).toBeNull();
+    expect(w.session.data).toEqual({});
+    expect(tokenRequests(w)).toHaveLength(1);
+  });
+
+  it('U147: Remove while a renewal runs leaves no token that the options page cannot show', async () => {
+    const { w, oauth, renewal, gate } = await renewing();
+    await oauth.removeApp(HOST);
+    gate.release();
+    expect(await renewal).toBeNull();
+    expect(await oauth.status()).toEqual([]);
+    const bearers: string[] = [];
+    await sfApiFetch(
+      { kind: 'json', method: 'GET', endpoint: '/services/data/v66.0/limits', targetOrigin: ORIGIN },
+      {
+        fetchImpl: (async (_input: string, init: RequestInit = {}) => {
+          bearers.push(((init.headers ?? {}) as Record<string, string>).Authorization ?? '');
+          return { ok: true, status: 200, headers: { get: () => 'application/json' }, text: async () => '{}' };
+        }) as unknown as typeof fetch,
+        cookieGet: async () => null,
+        signIn: oauth,
+      },
+    );
+    expect(bearers).toEqual([]);
+    expect(w.session.data).toEqual({});
+  });
+
+  it('U136: Remove from a second page while the sign-in window is open leaves no sign-in and says why', async () => {
+    const w = world();
+    const oauth = createOauth(w.deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    const gate = held(w);
+    const signIn = oauth.signIn(HOST);
+    await gate.reached;
+    await oauth.removeApp(HOST);
+    gate.release();
+    expect(await signIn).toEqual({
+      ok: false,
+      error: `The sign-in to ${HOST} was cancelled: its app was removed while it was running. Nothing was signed in.`,
+    });
+    expect(await oauth.tokenFor(HOST)).toBeNull();
+    expect(w.session.data).toEqual({});
+    expect(tokenRequests(w)).toEqual([]);
+  });
+
+  it('U147: another consumer key saved while a renewal runs ends the sign-in of the old app', async () => {
+    const { w, oauth, renewal, gate } = await renewing();
+    await oauth.saveApp(HOST, OTHER_KEY);
+    gate.release();
+    expect(await renewal).toBeNull();
+    expect(await oauth.tokenFor(HOST)).toBeNull();
+    expect(w.session.data).toEqual({});
+  });
+
+  it.each([
+    ['Sign out', (oauth: ReturnType<typeof createOauth>) => oauth.signOut(HOST), /the org was signed out/],
+    ['another consumer key', (oauth: ReturnType<typeof createOauth>) => oauth.saveApp(HOST, OTHER_KEY), /another consumer key was saved/],
+  ])('U136: %s while the sign-in window is open cancels the sign-in and says why', async (_what, end, why) => {
+    const w = world();
+    const oauth = createOauth(w.deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    const gate = held(w);
+    const signIn = oauth.signIn(HOST);
+    await gate.reached;
+    await end(oauth);
+    gate.release();
+    expect(await signIn).toEqual({ ok: false, error: expect.stringMatching(why) });
+    expect(w.session.data).toEqual({});
+  });
+
+  it('U136: a token that came back before the sign-out is revoked and not stored', async () => {
+    const w = world();
+    const oauth = createOauth(w.deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    const query = heldRequest(w, '/query');
+    const signIn = oauth.signIn(HOST);
+    await query.reached;
+    expect(tokenRequests(w)).toHaveLength(1);
+    expect(await oauth.removeApp(HOST)).toEqual({ ok: true, host: HOST, wasSignedIn: false, revoked: false });
+    query.release();
+    expect(await signIn).toEqual(cancelled);
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
+    expect(w.session.data).toEqual({});
+    expect(JSON.stringify(await signIn)).not.toContain('TOKEN-');
+  });
+
+  it('U147: a sign-out while the renewed token is being stored gives the waiting request nothing', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    const store = heldStore(w);
+    const renewal = oauth.renew(old);
+    await store.reached;
+    expect(await oauth.signOut(HOST)).toEqual({ ok: true, host: HOST, wasSignedIn: true, revoked: true });
+    store.release();
+    expect(await renewal).toBeNull();
+    expect(w.session.data).toEqual({});
+    expect(revoked(w)).toContain(TOKEN_TWO);
+  });
+
+  it('U136: a sign-in started after the Remove works, and the one before it does not cancel it', async () => {
+    const w = world();
+    const oauth = createOauth(w.deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    const gate = held(w);
+    const before = oauth.signIn(HOST);
+    await gate.reached;
+    await oauth.removeApp(HOST);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    expect(await oauth.signIn(HOST)).toMatchObject({ ok: true, username: 'admin@example.com' });
+    gate.release();
+    expect(await before).toEqual(cancelled);
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_ONE);
+    expect(tokenRequests(w)).toHaveLength(1);
+    expect(revoked(w)).toEqual([]);
+  });
+
+  it('U147: a renewal that a sign-out cancelled does not end the sign-in that came after it', async () => {
+    const { w, oauth, renewal, gate } = await renewing();
+    await oauth.signOut(HOST);
+    expect(await oauth.signIn(HOST)).toMatchObject({ ok: true });
+    gate.release();
+    expect(await renewal).toBeNull();
+    await tick();
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_TWO);
+    expect(w.launch).toHaveBeenCalledTimes(3);
+  });
+
+  it('U136: a second window that joined the sign-in gets the same answer when it is cancelled', async () => {
+    const w = world();
+    const oauth = createOauth(w.deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    const gate = held(w);
+    const first = oauth.signIn(HOST);
+    const second = oauth.signIn(HOST);
+    await gate.reached;
+    await tick();
+    await oauth.removeApp(HOST);
+    gate.release();
+    expect(await first).toEqual(cancelled);
+    expect(await second).toEqual(await first);
+    expect(w.launch).toHaveBeenCalledTimes(1);
+    expect(w.session.data).toEqual({});
+  });
+
+  it('U147: every request that waits for a cancelled renewal gets nothing', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    w.tokenAnswers = [{ body: tokenBody(TOKEN_TWO) }, { body: tokenBody(TOKEN_THREE) }];
+    const gate = held(w);
+    const renewals = [oauth.renew(old), oauth.renew(old), oauth.renew(old)];
+    await gate.reached;
+    await tick();
+    await oauth.signOut(HOST);
+    expect(await oauth.signIn(HOST)).toMatchObject({ ok: true });
+    gate.release();
+    expect(await Promise.all(renewals)).toEqual([null, null, null]);
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_TWO);
+  });
+
+  it('U136: a sign-in that a sign-out overtakes opens no window', async () => {
+    const { w, oauth } = await signedIn();
+    const signIn = oauth.signIn(HOST);
+    const signOut = oauth.signOut(HOST);
+    expect(await signIn).toEqual(cancelled);
+    expect(await signOut).toMatchObject({ ok: true, wasSignedIn: true, revoked: true });
+    expect(w.launch).toHaveBeenCalledTimes(1);
+    expect(w.session.data).toEqual({});
+  });
+
+  it('U147: a renewal that a sign-out overtakes starts no flow', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    const renewal = oauth.renew(old);
+    const signOut = oauth.signOut(HOST);
+    expect(await renewal).toBeNull();
+    await signOut;
+    expect(w.launch).toHaveBeenCalledTimes(1);
+    expect(w.session.data).toEqual({});
+  });
+
+  it('U147: a request that comes while Sign out waits for Salesforce finds no sign-in to renew', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    const revoke = heldRequest(w, '/services/oauth2/revoke');
+    const signOut = oauth.signOut(HOST);
+    expect(await oauth.renew(old)).toBeNull();
+    expect(await oauth.tokenFor(HOST)).toBeNull();
+    revoke.release();
+    await signOut;
+    expect(w.launch).toHaveBeenCalledTimes(1);
+  });
+
+  it('U136: a sign-in that comes while Remove waits for Salesforce finds no app', async () => {
+    const { w, oauth } = await signedIn();
+    const revoke = heldRequest(w, '/services/oauth2/revoke');
+    const removal = oauth.removeApp(HOST);
+    await revoke.reached;
+    expect(await oauth.signIn(HOST)).toEqual({ ok: false, error: expect.stringMatching(/no app/i) });
+    revoke.release();
+    expect(await removal).toEqual({ ok: true, host: HOST, wasSignedIn: true, revoked: true });
+    expect(w.launch).toHaveBeenCalledTimes(1);
+    expect(w.session.data).toEqual({});
+  });
+
+  it('U136: a sign-in that comes while another consumer key is saved uses the new key', async () => {
+    const { w, oauth } = await signedIn();
+    const revoke = heldRequest(w, '/services/oauth2/revoke');
+    const saving = oauth.saveApp(HOST, OTHER_KEY);
+    await revoke.reached;
+    expect(await oauth.signIn(HOST)).toMatchObject({ ok: true });
+    revoke.release();
+    expect(await saving).toEqual({ ok: true, host: HOST });
+    expect(w.launches.map((l) => l.url.searchParams.get('client_id'))).toEqual([CLIENT_ID, OTHER_KEY]);
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_TWO);
   });
 });
 

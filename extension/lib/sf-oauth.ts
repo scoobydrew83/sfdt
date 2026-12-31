@@ -125,8 +125,32 @@ interface Flow {
   done: Promise<OauthToken>;
 }
 
+interface Ending {
+  times: number;
+  what: string;
+}
+
+type EndedCheck = () => FlowError | null;
+
 export function createOauth(deps: OauthDeps): Oauth {
   const flows = new Map<string, Flow>();
+  const endings = new Map<string, Ending>();
+
+  function watchForEnd(host: string): EndedCheck {
+    const seen = endings.get(host)?.times ?? 0;
+    return () => {
+      const ending = endings.get(host);
+      if (!ending || ending.times === seen) return null;
+      return new FlowError(
+        `The sign-in to ${host} was cancelled: ${ending.what} while it was running. Nothing was signed in.`,
+      );
+    };
+  }
+
+  function endSignIn(host: string, what: string): void {
+    endings.set(host, { times: (endings.get(host)?.times ?? 0) + 1, what });
+    flows.delete(host);
+  }
 
   async function readApps(): Promise<Record<string, { clientId: string }>> {
     let stored: unknown;
@@ -290,22 +314,38 @@ export function createOauth(deps: OauthDeps): Oauth {
     return { host: app.host, accessToken, orgId, userId, username: '' };
   }
 
-  async function runFlow(app: OauthApp, interactive: boolean, expected: OauthToken | null): Promise<OauthToken> {
+  async function runFlow(
+    app: OauthApp,
+    interactive: boolean,
+    expected: OauthToken | null,
+    ended: EndedCheck,
+  ): Promise<OauthToken> {
     const { code, verifier } = await askForCode(app, interactive);
+    const endedBeforeToken = ended();
+    if (endedBeforeToken) throw endedBeforeToken;
     const token = await exchange(app, code, verifier);
     if (expected && !sameUser(expected, token)) {
       await revoke(app.host, token.accessToken);
       throw new FlowError('The renewal came back for another user or org.');
     }
     token.username = await readUsername(app.host, token.accessToken, token.userId);
-    await deps.session.set({ [`${TOKEN_KEY_PREFIX}${app.host}`]: token });
+    // GUARD(test: extension/test/sf-oauth.test.ts::U136: a token that came back before the sign-out is revoked and not stored): an await between this check and the store lets a sign-out slip in, and its token stays
+    let cancelled = ended();
+    if (!cancelled) {
+      await deps.session.set({ [`${TOKEN_KEY_PREFIX}${app.host}`]: token });
+      cancelled = ended();
+    }
+    if (cancelled) {
+      await revoke(app.host, token.accessToken);
+      throw cancelled;
+    }
     return token;
   }
 
-  function startFlow(app: OauthApp, interactive: boolean, expected: OauthToken | null): Flow {
+  function startFlow(app: OauthApp, interactive: boolean, expected: OauthToken | null, ended: EndedCheck): Flow {
     const flow: Flow = {
       interactive,
-      done: runFlow(app, interactive, expected).finally(() => {
+      done: runFlow(app, interactive, expected, ended).finally(() => {
         if (flows.get(app.host) === flow) flows.delete(app.host);
       }),
     };
@@ -321,9 +361,13 @@ export function createOauth(deps: OauthDeps): Oauth {
     }
   }
 
-  async function signOutHost(host: string): Promise<SignOutResult> {
-    const token = await tokenFor(host);
-    await drop(host);
+  async function signOutHost(host: string, what: string): Promise<SignOutResult> {
+    // GUARD(test: extension/test/sf-oauth.test.ts::U147: a request that comes while Sign out waits for Salesforce finds no sign-in to renew): an await before the removal is sent lets a renewal read the token and start a flow that no sign-out cancels
+    endSignIn(host, what);
+    const reading = tokenFor(host);
+    const dropping = drop(host);
+    const token = await reading;
+    await dropping;
     if (!token) return { ok: true, host, wasSignedIn: false, revoked: false };
     return { ok: true, host, wasSignedIn: true, revoked: await revoke(host, token.accessToken) };
   }
@@ -387,25 +431,30 @@ export function createOauth(deps: OauthDeps): Oauth {
         return { ok: false, error: 'Enter the consumer key of the External Client App, without spaces.' };
       }
       const apps = await readApps();
-      if (apps[host] && apps[host]!.clientId !== clientId) await signOutHost(host);
+      const replaced = !!apps[host] && apps[host]!.clientId !== clientId;
       apps[host] = { clientId };
+      // GUARD(test: extension/test/sf-oauth.test.ts::U136: a sign-in that comes while another consumer key is saved uses the new key): an await between the end of the old sign-in and the save lets a sign-in start with the old key
+      const ending = replaced ? signOutHost(host, 'another consumer key was saved') : null;
       await deps.local.set({ [SIGN_IN_APPS_KEY]: apps });
+      await ending;
       return { ok: true, host };
     },
 
     async removeApp(hostInput) {
       const host = normalizeMyDomainHost(hostInput);
       if (!host) return noSuchHost;
-      const result = await signOutHost(host);
       const apps = await readApps();
       delete apps[host];
+      // GUARD(test: extension/test/sf-oauth.test.ts::U136: a sign-in that comes while Remove waits for Salesforce finds no app): an await between the end of the sign-in and the removal lets a sign-in start for an app that is going away
+      const ending = signOutHost(host, 'its app was removed');
       await deps.local.set({ [SIGN_IN_APPS_KEY]: apps });
-      return result;
+      return ending;
     },
 
     async signIn(hostInput) {
       const host = normalizeMyDomainHost(hostInput);
       if (!host) return noSuchHost;
+      const ended = watchForEnd(host);
       const clientId = (await readApps())[host]?.clientId;
       if (!clientId) return { ok: false, error: `There is no app for ${host}. Add one first.` };
       let flow = flows.get(host);
@@ -413,7 +462,9 @@ export function createOauth(deps: OauthDeps): Oauth {
         await settled(flow);
         flow = flows.get(host);
       }
-      flow ??= startFlow({ host, clientId }, true, null);
+      const overtaken = ended();
+      if (overtaken) return { ok: false, error: overtaken.message };
+      flow ??= startFlow({ host, clientId }, true, null, ended);
       try {
         const token = await flow.done;
         return { ok: true, host, username: token.username, userId: token.userId };
@@ -425,17 +476,20 @@ export function createOauth(deps: OauthDeps): Oauth {
     async signOut(hostInput) {
       const host = normalizeMyDomainHost(hostInput);
       if (!host) return noSuchHost;
-      return signOutHost(host);
+      return signOutHost(host, 'the org was signed out');
     },
 
     async renew(expired) {
       const host = expired.host;
+      const ended = watchForEnd(host);
       const stored = await tokenFor(host);
       if (!stored || stored.accessToken !== expired.accessToken) return stored;
       const clientId = (await readApps())[host]?.clientId;
+      if (ended()) return null;
       const running = flows.get(host);
       if (running) {
         await settled(running);
+        if (ended()) return null;
         const now = await tokenFor(host);
         return now && now.accessToken !== expired.accessToken ? now : null;
       }
@@ -444,9 +498,10 @@ export function createOauth(deps: OauthDeps): Oauth {
         return null;
       }
       try {
-        return await startFlow({ host, clientId }, false, stored).done;
+        return await startFlow({ host, clientId }, false, stored, ended).done;
       } catch {
-        await drop(host);
+        // GUARD(test: extension/test/sf-oauth.test.ts::U147: a renewal that a sign-out cancelled does not end the sign-in that came after it): dropping here after a sign-out removes the token of a sign-in that came later
+        if (!ended()) await drop(host);
         return null;
       }
     },

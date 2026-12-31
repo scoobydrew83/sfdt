@@ -188,6 +188,8 @@ in another release.
 - A token that has expired is renewed without a window, as long as the browser is logged in to the org as the same user.
   Otherwise the error says to sign in again.
 - **Sign out** revokes the token at Salesforce and removes it from the browser. **Remove** signs out and forgets the app.
+  Both, and saving another consumer key for the org, also cancel a sign-in or a renewal that is still running: the options
+  say that it was cancelled and why.
 - The sign-in serves every tool in the same way, also the deploy and the retrieve in **Metadata Retrieve & Deploy** and the
   event stream of **Event Monitor**.
 - Calls run as the user who signed in. The options show the name.

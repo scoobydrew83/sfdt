@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildSignInSection, type SignInApp } from '../entrypoints/options/sign-in-section.js';
 import { SIGN_IN_SETTING } from '../lib/sf-error-guidance.js';
+import { createOauth, type OauthDeps } from '../lib/sf-oauth.js';
 
 const HOST = 'acme.my.salesforce.com';
 const CLIENT_ID = '3MVG9TESTCONSUMERKEY.abc_DEF-123';
@@ -161,6 +162,68 @@ describe('the sign-in section of the options page', () => {
     await settle();
     expect(send).toHaveBeenCalledWith({ action: 'signInRemoveApp', host: HOST });
     expect(section.textContent).toContain('No app added yet');
+  });
+
+  it('U136: says that the sign-in was cancelled when the app is removed in another page meanwhile', async () => {
+    const area = () => {
+      const data: Record<string, unknown> = {};
+      return {
+        data,
+        get: async (key: string) => ({ [key]: data[key] }),
+        set: async (items: Record<string, unknown>) => void Object.assign(data, items),
+        remove: async (key: string) => void delete data[key],
+      };
+    };
+    let closeWindow = (): void => {};
+    let windowOpened = (): void => {};
+    const windowClosed = new Promise<void>((resolve) => (closeWindow = resolve));
+    const windowOpen = new Promise<void>((resolve) => (windowOpened = resolve));
+    const session = area();
+    const requested: string[] = [];
+    const deps: OauthDeps = {
+      local: area(),
+      session,
+      fetchImpl: (async (input: string) => {
+        requested.push(new URL(input).pathname);
+        const body = {
+          access_token: '00D000000000001!TOKEN-ONE-SECRET',
+          instance_url: `https://${HOST}`,
+          id: 'https://login.salesforce.com/id/00D000000000001AAA/005000000000001AAA',
+        };
+        return { ok: true, status: 200, json: async () => body };
+      }) as unknown as typeof fetch,
+      launchWebAuthFlow: async (details) => {
+        windowOpened();
+        await windowClosed;
+        return `${REDIRECT}?code=CODE-1&state=${new URL(details.url).searchParams.get('state')}`;
+      },
+      redirectUrl: () => REDIRECT,
+      randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
+      sha256: (text) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)),
+    };
+    const oauth = createOauth(deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    const send = async (message: Record<string, unknown>): Promise<unknown> => {
+      if (message.action === 'signInStart') return oauth.signIn(message.host);
+      return { ok: true, redirectUrl: REDIRECT, apps: await oauth.status() };
+    };
+    const section = buildSignInSection({ send, copy: async () => {} });
+    document.body.appendChild(section);
+    await settle();
+
+    button(section, 'Sign in').click();
+    await windowOpen;
+    await oauth.removeApp(HOST);
+    closeWindow();
+    await vi.waitFor(() => expect(status(section)).not.toBe(''));
+
+    expect(status(section)).toBe(
+      `The sign-in to ${HOST} was cancelled: its app was removed while it was running. Nothing was signed in.`,
+    );
+    expect(section.querySelector('[role="status"]')!.className).toContain('sfdt-bad');
+    await vi.waitFor(() => expect(section.textContent).toContain('No app added yet'));
+    expect(session.data).toEqual({});
+    expect(requested).toEqual([]);
   });
 
   it('U136: says that the worker did not answer instead of showing nothing', async () => {
