@@ -17,7 +17,7 @@
  *   --target-org fails flag parsing with NamedOrgNotFoundError (exit 2), printed on stdout as
  *   SfCommandError.toJson() with the command class name, Test (same shape as the CAPTURED
  *   data-export-bulk-no-org.json, which is another command's).
- * No org is involved in those. test/fixtures/apex-run-test-2.161.16/README.md describes the captured runs.
+ * No org is involved.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';

@@ -300,8 +300,7 @@ const SFDT_PACKAGE = /^(?:sfdt|@sfdt\/cli)(?:@[A-Za-z0-9_.-]+)?$/i;
 /**
  * A plain single sfdt call: one simple command made of PLAIN characters whose
  * program is sfdt (`sfdt`, a path that ends in `sfdt` or `sfdt.js`,
- * `node <path>/sfdt.js`, `npx sfdt`, `npx @sfdt/cli`). A call with the word
- * `capture` is not one: `sfdt apex capture -- <command>` runs that command.
+ * `node <path>/sfdt.js`, `npx sfdt`, `npx @sfdt/cli`).
  *
  * @returns {null | { gated: string|null, file: string|null }} null when the
  *   text is not one; `gated`: the gated subcommand it runs for real, or null

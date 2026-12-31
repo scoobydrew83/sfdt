@@ -14,8 +14,7 @@ import { assertOwnFile } from './safe-path.js';
  * `sfdt packages` — installed package inventory, CLI side.
  *
  * The version model, the update adjudication and the drift comparator are all
- * `@sfdt/flow-core`'s. This file reads what is installed from
- * `sf package installed list` and owns `.sfdt/packages.json`.
+ * `@sfdt/flow-core`'s. This file owns `.sfdt/packages.json`.
  *
  * ---------------------------------------------------------------------------
  * Why the annotations live in the repo
@@ -178,7 +177,6 @@ export async function writePackageNote(config, key, patch, { now } = {}) {
   return { file, key, note: existing };
 }
 
-/** One row of `sf package installed list --json` in the shape of the Tooling record `toInstalledRow` reads. */
 function asToolingRecord(row) {
   const version = parseVersion(row?.SubscriberPackageVersionNumber);
   return {
@@ -196,7 +194,6 @@ function asToolingRecord(row) {
   };
 }
 
-/** The order of the Tooling query this replaced: by namespace, packages without one first. */
 function byNamespace(a, b) {
   const [x, y] = [a.SubscriberPackage.NamespacePrefix, b.SubscriberPackage.NamespacePrefix].map((ns) => (typeof ns === 'string' && ns ? ns.toLowerCase() : null));
   if (x === y) return 0;
@@ -205,11 +202,6 @@ function byNamespace(a, b) {
   return x < y ? -1 : 1;
 }
 
-/**
- * What is installed in one org, from `sf package installed list --json`, as
- * Tooling-shaped records. A failure throws, and so does output that holds no
- * list: an empty answer would read as "no packages installed".
- */
 async function installedRecords(orgAlias) {
   if (!orgAlias) {
     throw new Error('No org specified — pass --org <alias> or set defaultOrg in .sfdt/config.json');

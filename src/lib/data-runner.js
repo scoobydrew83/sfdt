@@ -21,8 +21,7 @@ import { assertOwnFile, assertSetName, ensureDirContained, openFileContainedForW
  *  - BULK (`bulk.json`, a list of CSV load operations) — `sf data import bulk`
  *    and `sf data upsert bulk` over Bulk API v2, which is the only path that
  *    scales past a few thousand rows and the only one that can upsert by
- *    external id. Used by `load`. An operation with a `query` can also be
- *    exported: `export` writes its CSV with `sf data export bulk`.
+ *    external id. Used by `load`.
  *
  * The two are deliberately separate verbs rather than one polymorphic `import`:
  * a tree import needs a plan file produced by a prior export, a bulk load reads
@@ -89,11 +88,7 @@ export async function listDataSets(config) {
   return [...new Set(files.map((f) => path.dirname(f)))].sort();
 }
 
-/**
- * Export a data set's records from an org into its data directory: a bulk set
- * (`bulk.json` and no `queries.json`) as CSV through `sf data export bulk`, any
- * other set as a tree export.
- */
+/** Export a data set's records from an org into its data directory. */
 export async function exportDataSet(config, setName, orgAlias, options = {}) {
   const setDir = dataSetDir(config, setName);
   const [hasBulk, hasTree] = await Promise.all(['bulk.json', 'queries.json'].map((file) => fs.pathExists(path.join(setDir, file))));
@@ -742,7 +737,6 @@ export async function readDataSetSpec(config, setName) {
   );
 }
 
-/** Build argv for `sf data export bulk`: the records of `query`, as CSV, into `outputFile`. */
 export function buildBulkExportArgs(query, orgAlias, outputFile, waitMinutes) {
   return [
     'data', 'export', 'bulk',
@@ -755,12 +749,6 @@ export function buildBulkExportArgs(query, orgAlias, outputFile, waitMinutes) {
   ];
 }
 
-/**
- * Run one export with the place it goes to: the operation's file, and the
- * `.partial` beside it that sf writes. sf opens the path itself and follows
- * links, so both are shown to be plain files in a real folder of the set before
- * sf gets the path. Whatever `run` leaves of the `.partial` is removed.
- */
 async function withBulkExportTargets(setDir, op, run) {
   const label = `"file" of the ${op.sobject} operation (${op.file})`;
   assertOwnFile(op.filePath);
@@ -821,15 +809,6 @@ async function bulkExportOperation(op, setDir, orgAlias, waitMinutes) {
   }
 }
 
-/**
- * Export every operation of a bulk data set that has a `query` into its CSV.
- *
- * sf writes to `<file>.partial`, which takes the place of the file only after
- * sf reported how many records it wrote. An export that failed, or that sf
- * stopped waiting for, leaves the file of an earlier export as it was and no
- * `.partial`. As in `bulkLoadDataSet`, a failing operation is recorded and the
- * rest still run; the caller decides what a partial export means.
- */
 async function bulkExportDataSet(config, setName, orgAlias, options = {}) {
   const spec = await readDataSetSpec(config, setName);
   if (!spec.operations.some((op) => op.query)) {

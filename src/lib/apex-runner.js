@@ -13,13 +13,7 @@ import { getOrgUsername } from './org-session.js';
  * Native clean-room implementation (inspired by sf-pi's SF Apex extension, no
  * code shared): everything shells out to the Salesforce CLI —
  *   - debug logs / Anonymous Apex via `sf apex list log` / `sf apex get log` /
- *     `sf apex run` (same execa + stdout-JSON conventions as data-runner.js);
- *   - user trace flags via `sf apex trace create|list|delete`, and via the
- *     Tooling API (`org-query` for reads, `sf data create|delete record
- *     --use-tooling-api` for writes) when the installed CLI answers that the
- *     command does not exist;
- *   - class and trigger trace flags via the Tooling API only: `sf apex trace
- *     create` offers no log type the org accepts for them.
+ *     `sf apex run` (same execa + stdout-JSON conventions as data-runner.js).
  *
  * Arg-building and the watch loop are pure/injectable so they can be
  * unit-tested without a live org.
@@ -223,14 +217,11 @@ async function resolveCodeId(orgAlias, { kind, name }) {
 }
 
 /**
- * Start (create) a trace flag: a USER_DEBUG flag for a user, or a
- * CLASS_TRACING flag that sets the log levels of one Apex class or trigger.
+ * Start (create) a trace flag.
  *
  * @param {string} orgAlias
  * @param {object} [options]
  * @param {string} [options.user] - Username to trace (default: the org's authenticated user).
- * @param {string} [options.className] - Apex class whose log levels to set, in place of a user.
- * @param {string} [options.triggerName] - Apex trigger whose log levels to set, in place of a user.
  * @param {number} [options.durationMinutes] - Trace window in minutes (default 60, capped at 24 h).
  * @param {string} [options.debugLevel] - DebugLevel DeveloperName (default SFDT_Trace, created on demand).
  */
@@ -275,7 +266,7 @@ export async function startTrace(
   };
 }
 
-/** List trace flags in the org (USER_DEBUG and otherwise), newest expiry first. Read-only. */
+/** List trace flags in the org (USER_DEBUG and otherwise). Read-only. */
 export async function listTraceFlags(orgAlias) {
   const records = await traceFlagRecords(orgAlias);
   const now = Date.now();
@@ -300,8 +291,6 @@ export async function listTraceFlags(orgAlias) {
  * @param {object} [options]
  * @param {string} [options.user] - Only this username's USER_DEBUG flags (default: the org's authenticated user).
  * @param {boolean} [options.all] - Delete every USER_DEBUG trace flag in the org.
- * @param {string} [options.className] - Only the CLASS_TRACING flags of this Apex class.
- * @param {string} [options.triggerName] - Only the CLASS_TRACING flags of this Apex trigger.
  */
 export async function stopTrace(orgAlias, { user, all = false, className, triggerName } = {}) {
   const code = oneTarget({ user, all, className, triggerName });
@@ -459,8 +448,6 @@ function logLevelFlags({ debugLevel, categoryLevels }) {
  * @param {object} options
  * @param {string} [options.file] - Path to a .apex file.
  * @param {string} [options.code] - Inline Apex code (written to a temp file).
- * @param {string} [options.debugLevel] - `sf apex run --debug-level`, passed as it is.
- * @param {string[]} [options.categoryLevels] - `sf apex run --category-level`, one `Category=Level` each.
  */
 export async function runAnonymous(orgAlias, { file, code, debugLevel, categoryLevels = [] } = {}) {
   if (!file && !code) throw new Error('Provide Apex code via a file or inline string.');

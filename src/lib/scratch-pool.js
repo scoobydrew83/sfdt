@@ -19,7 +19,6 @@ export function poolFile(config) {
 
 const DEFAULT_DEFINITION_FILE = 'config/project-scratch-def.json';
 
-/** What a scratch org is made from besides the definition file. `sf org create scratch` takes at most one. */
 const SHAPE_SOURCES = [
   ['edition', '--edition'],
   ['snapshot', '--snapshot'],
@@ -51,12 +50,6 @@ export function buildCreateArgs({ definitionFile, alias, durationDays, targetDev
   return args;
 }
 
-/**
- * The Dev Hub, release and shape source of a new scratch org: a flag, else the
- * value of `config.scratch`. Edition, snapshot and source org exclude each
- * other in sf, so a flag for one of them leaves the config values of all three
- * out.
- */
 export function resolveCreateOptions(config, flags = {}) {
   const fromConfig = config.scratch ?? {};
   const flagged = SHAPE_SOURCES.filter(([key]) => isSet(flags[key]));
@@ -130,10 +123,7 @@ export function explainCreateFailure(err, env = process.env) {
   return explained;
 }
 
-/**
- * Create a scratch org from the configured definition file, and from the Dev
- * Hub, edition, snapshot, source org or release of the flags or `config.scratch`.
- */
+/** Create a scratch org from the configured definition file. */
 export async function createScratch(config, { alias, durationDays, ...flags } = {}) {
   const how = resolveCreateOptions(config, flags);
   const configured = config.scratch?.definitionFile ?? DEFAULT_DEFINITION_FILE;
@@ -201,7 +191,6 @@ export function poolDeficit(pool, desiredSize) {
 
 /**
  * Ensure the pool has `desiredSize` scratch orgs, creating any that are missing.
- * Each is created as `createScratch` creates one, with the same flags.
  * @returns {Promise<{created: number, size: number, members: Array}>}
  */
 export async function ensurePool(config, { desiredSize, ...flags } = {}) {

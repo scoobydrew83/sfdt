@@ -33,7 +33,6 @@ async function makeSet(operations, files = {}) {
   for (const [file, content] of Object.entries(files)) await fs.outputFile(path.join(setDir, file), content);
 }
 const flag = (args, name) => args[args.indexOf(name) + 1];
-/** A stand-in for sf: writes `content` where --output-file says, then prints `stdout`. */
 const sfWrites = (stdout, content = CSV) => async (_command, args) => {
   if (content !== null) await fs.writeFile(flag(args, '--output-file'), content);
   return { stdout };

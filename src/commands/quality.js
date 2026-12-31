@@ -69,9 +69,8 @@ const FINDING_HINTS = {
  */
 /**
  * Run the RunRelevantTests hint check: flag @IsTest classes carrying no
- * @IsTest(testFor=...) annotation, with the PMD rule of Code Analyzer when it
- * is installed and sfdt's own scanner otherwise. Advisory only — exit code
- * stays 0 (an unhinted test is invisible to relevant-test selection, not a failure).
+ * @IsTest(testFor=...) annotation. Advisory only — exit code stays 0 (an
+ * unhinted test is invisible to relevant-test selection, not a failure).
  */
 async function runTestHintsScan(options) {
   const jsonMode = !!options.json;

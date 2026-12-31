@@ -8,17 +8,13 @@ import { refusedAnalyzerPaths } from './code-analyzer-config.js';
 import { codeAnalyzerInstalled, runCodeAnalyzerOnce } from './code-analyzer-run.js';
 
 /**
- * ApexGuru org-side analysis, through the `apexguru` engine of Salesforce Code
- * Analyzer: `sf code-analyzer run --rule-selector apexguru --target-org <org>`.
+ * ApexGuru org-side analysis runner.
  *
  * ApexGuru is license/edition-gated (and must be enabled by an admin), so this
  * check follows the established gated-org-check policy: it degrades to
- * `skipped` whenever the engine did not scan (no org, org not found, plugin not
- * installed, time limit) — **never `error`**, and never a fabricated pass. Code
- * Analyzer exits 0 with no violations when the engine was skipped; the engine's
- * own status in `insights.apexguru` is what says whether it scanned. Results
- * are advisory: they must not change the `sfdt quality` exit code from what
- * Code Analyzer v5 alone would produce.
+ * `skipped` (org/feature unreachable) — **never `error`**, and never a
+ * fabricated pass. Results are advisory: they must not change the
+ * `sfdt quality` exit code from what Code Analyzer v5 alone would produce.
  *
  * The normalised result shape matches the audit/monitor runners
  * (`{ id, title, status, summary, findings }`) so every surface renders it the
@@ -56,8 +52,7 @@ export async function findApexClasses(config) {
 
 /**
  * The ApexGuru quality check. Returns the normalised check shape and NEVER
- * throws and never returns status 'error' — every path on which the engine did
- * not scan is `skipped`, and findings are `warn`.
+ * throws and never returns status 'error'.
  *
  * @param {string} orgAlias - Target org alias ('' / null → skipped).
  * @param {object} config - Loaded sfdt config.
