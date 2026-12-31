@@ -1,4 +1,4 @@
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('glob', () => ({ glob: vi.fn() }));

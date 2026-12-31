@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import yaml from 'js-yaml';
+import { CORE_SCHEMA, loadAll, mergeTag } from 'js-yaml';
 import { showControlChars } from './control-chars.js';
 import { TRUST_ENV_VAR } from './config-trust.js';
 
@@ -55,10 +55,18 @@ function unsafeSettings(config) {
   return found;
 }
 
+const ANALYZER_SCHEMA = CORE_SCHEMA.withTags(mergeTag);
+
+function readConfig(file) {
+  const documents = loadAll(fs.readFileSync(file, 'utf8'), { schema: ANALYZER_SCHEMA });
+  if (documents.length > 1) throw new Error('expected a single document');
+  return documents[0];
+}
+
 function readConfigs(projectRoot) {
   return CONFIG_FILES.map((name) => ({ name, file: path.join(projectRoot, name) }))
     .filter(({ file }) => fs.existsSync(file))
-    .map(({ name, file }) => ({ name, config: yaml.load(fs.readFileSync(file, 'utf8')) }));
+    .map(({ name, file }) => ({ name, config: readConfig(file) }));
 }
 
 function lowerCaseKeys(value) {
@@ -106,7 +114,7 @@ export function refusedAnalyzerConfig(projectRoot) {
     if (!fs.existsSync(file)) continue;
     let settings;
     try {
-      settings = unsafeSettings(yaml.load(fs.readFileSync(file, 'utf8')));
+      settings = unsafeSettings(readConfig(file));
     } catch {
       return `${name} could not be read`;
     }

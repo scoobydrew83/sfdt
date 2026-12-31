@@ -1,4 +1,4 @@
-import yaml from 'js-yaml';
+import { dump } from 'js-yaml';
 import path from 'path';
 import fs from 'fs-extra';
 import { glob } from 'glob';
@@ -587,5 +587,5 @@ export function renderMkDocsConfig(config, meta, { diagram = null } = {}) {
     ...pages('Flows', meta.flows, 'flows'),
     ...pages('Lightning Components', meta.lwc, 'lwc'),
   ];
-  return yaml.dump({ site_name: `${name} Documentation`, theme: { name: 'material' }, nav }, { lineWidth: -1, noRefs: true });
+  return dump({ site_name: `${name} Documentation`, theme: { name: 'material' }, nav }, { lineWidth: -1, noRefs: true });
 }
