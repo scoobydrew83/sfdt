@@ -1,7 +1,7 @@
 import path from 'path';
 import fs from 'fs-extra';
 import { checkTestForHints, scanTestClassSources } from './smart-deploy.js';
-import { codeAnalyzerInstalled, enginesThatRan, runCodeAnalyzerOnce } from './code-analyzer-run.js';
+import { codeAnalyzerInstalled, engineErrors, enginesThatRan, runCodeAnalyzerOnce } from './code-analyzer-run.js';
 import { refusedAnalyzerPaths } from './code-analyzer-config.js';
 import { packageDirsOf } from './source-dirs.js';
 
@@ -21,7 +21,12 @@ async function hintsOfRule(config) {
   if (run.status !== 'ok') return { unavailable: run.reason };
   const engines = enginesThatRan(run.results);
   // GUARD(test: test/lib/test-hints.test.js::U090: a Code Analyzer that does not know the rule ran no engine: the scanner of sfdt runs): a run in which no engine ran reports no violations
-  if (!engines.length) return { unavailable: `Code Analyzer ${probe.version} has no rule ${TEST_HINT_RULE} (no engine ran)` };
+  if (!engines.length) {
+    const failed = engineErrors(run.results).map((violation) => `the engine ${violation.engine} did not run (${violation.rule}: ${String(violation.message ?? '').trim().split('\n')[0].slice(0, 200)})`);
+    // GUARD(test: test/lib/test-hints.test.js::U090: an engine that could not be created did not run: the scanner of sfdt runs and the result says so): the error of an engine is a violation of another rule, so the rule would report nothing
+    if (failed.length) return { unavailable: `Code Analyzer ${probe.version}: ${failed.join('; ')}` };
+    return { unavailable: `Code Analyzer ${probe.version} has no rule ${TEST_HINT_RULE} (no engine ran)` };
+  }
   const byName = new Map();
   for (const violation of run.results.violations ?? []) {
     const location = violation.locations?.[violation.primaryLocationIndex ?? 0] ?? violation.locations?.[0];

@@ -14,6 +14,7 @@ const PLUGINS = JSON.parse(fs.readFileSync(fixture('sf-2.161.16/plugins.json'), 
 const installed = PLUGINS.map((p) => (p.name === '@salesforce/plugin-code-analyzer' ? { ...p, type: 'user' } : p));
 const HINT_RESULTS = fs.readFileSync(fixture('code-analyzer-5.17.0/test-hint-rule.json'), 'utf8');
 const NO_RULE = fs.readFileSync(fixture('code-analyzer-5.17.0/no-rule-selected.json'), 'utf8');
+const ENGINE_NOT_STARTED = fs.readFileSync(fixture('code-analyzer-5.17.0/engine-not-started.json'), 'utf8');
 const NO_VIOLATIONS = JSON.stringify({ ...JSON.parse(HINT_RESULTS), violationCounts: { total: 0, sev1: 0, sev2: 0, sev3: 0, sev4: 0, sev5: 0 }, violations: [] });
 
 describe('sfdt quality --test-hints', () => {
@@ -137,6 +138,46 @@ describe('sfdt quality --test-hints', () => {
     expect(check.scanner).toBe('sfdt');
     expect(check.scannerNote).toMatch(/no engine ran/);
     expect(check.findings).toHaveLength(2);
+  });
+
+  it('U090: an engine that could not be created did not run: the scanner of sfdt runs and the result says so', async () => {
+    sf({ results: ENGINE_NOT_STARTED });
+
+    const check = await runTestHintsCheck(config);
+
+    expect(check.scanner).toBe('sfdt');
+    expect(check.scannerNote).toMatch(/own scanner.*engine pmd did not run.*UninstantiableEngineError.*could not be instantiated/);
+    expect(check).toMatchObject({ status: 'warn', summary: "2 of 3 test class(es) lack @IsTest(testFor='...') hints" });
+    expect(check.findings.map((f) => f.name)).toEqual(['XtwoCalcTest', 'XtwoFailTest']);
+  });
+
+  it('U090: an engine that threw while it ran did not run either: the scanner of sfdt runs', async () => {
+    const started = JSON.parse(ENGINE_NOT_STARTED);
+    const threw = {
+      ...started,
+      versions: { 'code-analyzer': '0.54.0', pmd: '0.48.0' },
+      violations: [{ ...started.violations[0], rule: 'UnexpectedEngineError', message: "The engine with name 'pmd' threw an unexpected error: Error: ERROR-AND-STACK-PLACEHOLDER" }],
+    };
+    sf({ results: JSON.stringify(threw) });
+
+    const check = await runTestHintsCheck(config);
+
+    expect(check.scanner).toBe('sfdt');
+    expect(check.scannerNote).toMatch(/engine pmd did not run.*UnexpectedEngineError/);
+    expect(check.findings).toHaveLength(2);
+  });
+
+  it('U090: another engine that could not be created does not hide what the engine of the rule found, and is not named as one that ran', async () => {
+    const hints = JSON.parse(HINT_RESULTS);
+    const flowError = { ...JSON.parse(ENGINE_NOT_STARTED).violations[0], engine: 'flow', message: "The engine with name 'flow' could not be instantiated. Error: ERROR-AND-STACK-PLACEHOLDER" };
+    sf({ results: JSON.stringify({ ...hints, versions: { ...hints.versions, flow: 'unknown' }, violations: [...hints.violations, flowError] }) });
+
+    const check = await runTestHintsCheck(config);
+
+    expect(check.scanner).toBe('code-analyzer');
+    expect(check.findings.map((f) => f.name)).toEqual(['XtwoCalcTest', 'XtwoFailTest']);
+    expect(check.scannerNote).toMatch(/pmd 0\.48\.0/);
+    expect(check.scannerNote).not.toMatch(/flow/);
   });
 
   it('U090: a Code Analyzer run that fails falls back to the scanner of sfdt', async () => {

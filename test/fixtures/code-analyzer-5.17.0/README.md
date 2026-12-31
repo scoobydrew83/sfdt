@@ -44,6 +44,27 @@ The tests that need a real run directory replace `runDir` with the directory the
 - The rule names, severities, tags and messages of the three violations: they are examples, not
   output of the PMD engine.
 
+## `engine-not-started.json` (an engine that did not run)
+
+**Hand-written, not captured**, from the source of `@salesforce/code-analyzer-core` 0.54.0, read
+without running it:
+
+- `dist/code-analyzer.js`: every engine that could not be created is added to the result of a run,
+  whether the rule selector chose it or not (`uninstantiableEnginesMap`). An engine that threw while
+  it ran gets `UnexpectedErrorEngineRunResults` with its real version.
+- `dist/results.js`: such an engine has the version `unknown` and exactly one violation, without a
+  code location (`locations` holds one entry whose only defined field is `comment`,
+  "Undefined Code Location").
+- `dist/rules.js`: the rule of that violation is `UninstantiableEngineError` (the engine could not be
+  created) or `UnexpectedEngineError` (it threw while running); severity 1, no tags, no resources.
+- `dist/messages.js`: the messages are `The engine with name '%s' could not be instantiated. %s` and
+  `The engine with name '%s' threw an unexpected error: %s`, where the second value is the error and
+  its stack.
+
+The error and its stack are a placeholder, and so is `runDir`. The tests build the
+`UnexpectedEngineError` result and a result with one healthy and one failed engine from this file
+and `test-hint-rule.json`.
+
 ## Captured results
 
 Unlike the two files above, these were captured from a real run (`sf code-analyzer run --output-file <file>.json`).

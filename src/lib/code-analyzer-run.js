@@ -28,7 +28,14 @@ export async function codeAnalyzerInstalled(execaFn = execa) {
   return { installed: true, version: plugin.version };
 }
 
-export const enginesThatRan = (results) => Object.keys(results?.versions ?? {}).filter((name) => name !== 'code-analyzer');
+const ENGINE_ERROR_RULES = new Set(['UninstantiableEngineError', 'UnexpectedEngineError']);
+
+export const engineErrors = (results) => (results?.violations ?? []).filter((violation) => ENGINE_ERROR_RULES.has(violation?.rule));
+
+export function enginesThatRan(results) {
+  const failed = new Set(engineErrors(results).map((violation) => violation.engine));
+  return Object.keys(results?.versions ?? {}).filter((name) => name !== 'code-analyzer' && !failed.has(name));
+}
 
 export async function runCodeAnalyzerOnce(projectRoot, targets, { args: more = [], timeout } = {}) {
   // GUARD(test: test/lib/code-analyzer-config.test.js::the quality gate does not start Code Analyzer and fails): the config of the repository can run its code

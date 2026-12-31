@@ -82,8 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   results is read as a scan with violations; it was read as skipped.
 - **`sfdt quality --test-hints` uses the PMD rule `ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation`** of
   Code Analyzer (U090). sfdt's own scanner runs when Code Analyzer is not installed, its config is refused, the
-  run fails or it does not have the rule. The output says which one ran; `--json` adds `scanner` and
-  `scannerNote` to the fields it had.
+  run fails, the engine of the rule did not run (an `UninstantiableEngineError` or `UnexpectedEngineError` in
+  the result, for example when no Java is found) or it does not have the rule. The output says which one ran;
+  `--json` adds `scanner` and `scannerNote` to the fields it had.
 - **The ApexGuru check runs through Code Analyzer** (U089): `sf code-analyzer run --rule-selector apexguru
   --target-org <org>`, with a time limit of five minutes, in place of sfdt's own REST calls. The snapshot
   (`logs/apexguru-latest.json`), `--json`, `--apexguru`, `--skip-apexguru`, the limit of ten classes and "advisory,
