@@ -153,11 +153,6 @@ export function createOauth(deps: OauthDeps): Oauth {
     };
   }
 
-  function countEnding(host: string, what: string): void {
-    endings.set(host, { times: (endings.get(host)?.times ?? 0) + 1, what });
-    flows.delete(host);
-  }
-
   async function readApps(): Promise<Record<string, { clientId: string }>> {
     try {
       return await storedApps();
@@ -391,7 +386,8 @@ export function createOauth(deps: OauthDeps): Oauth {
   // GUARD(test: extension/test/sf-sign-in-fallback.test.ts::the token is not sent after the step that ends the sign-in): an await between the count and the removal lets a request read the token after the ending and send it
   // GUARD(test: extension/test/sf-oauth.test.ts::U147: a request that comes while Sign out waits for Salesforce finds no sign-in to renew): an await before the removal is sent lets a renewal read the token and start a flow that no sign-out cancels
   async function endSignIn(host: string, what: string): Promise<Ended> {
-    countEnding(host, what);
+    endings.set(host, { times: (endings.get(host)?.times ?? 0) + 1, what });
+    flows.delete(host);
     const reading = readToken(host);
     const dropping = drop(host);
     return { token: await reading, dropped: await dropping };
@@ -482,20 +478,21 @@ export function createOauth(deps: OauthDeps): Oauth {
       if (!CLIENT_ID_PATTERN.test(clientId)) {
         return { ok: false, error: 'Enter the consumer key of the External Client App, without spaces.' };
       }
-      // GUARD(test: extension/test/sf-oauth.test.ts::U147: Save of another consumer key gives the waiting request nothing and leaves no token): the stored key is not known before the read, and a renewal that finishes during it would hand out a token of the old app
-      countEnding(host, 'its app was saved');
       let apps: Record<string, { clientId: string }>;
       try {
         apps = await storedApps();
       } catch {
         return appsNotRead;
       }
-      const replaced = !!apps[host] && apps[host]!.clientId !== clientId;
+      const stored = apps[host]?.clientId;
+      if (stored === clientId) return { ok: true, host };
       apps[host] = { clientId };
       // GUARD(test: extension/test/sf-oauth.test.ts::U136: a sign-in that comes while another consumer key is saved uses the new key): an await between the end of the old sign-in and the save lets a sign-in start with the old key
-      const ending = replaced ? endSignIn(host, 'another consumer key was saved') : null;
+      const ending = stored
+        ? endSignIn(host, 'another consumer key was saved').then((ended) => revokeEnded(host, ended))
+        : null;
       await deps.local.set({ [SIGN_IN_APPS_KEY]: apps });
-      const ended = ending ? await revokeEnded(host, await ending) : null;
+      const ended = await ending;
       return ended && !ended.ok ? ended : { ok: true, host };
     },
 

@@ -939,25 +939,25 @@ describe('a renewal that finishes while Remove or Save reads the app list', () =
     expect(revoked(w)).toEqual(expect.arrayContaining([TOKEN_ONE, TOKEN_TWO]));
   });
 
-  it('U147: Save of another consumer key gives the waiting request nothing and leaves no token', async () => {
+  it('U147: a renewal that finishes while Save of another consumer key reads the app list is in flight, and the Save ends it', async () => {
     const { w, oauth, renewed } = await finishingDuringTheRead((oauth) => oauth.saveApp(HOST, OTHER_KEY));
-    expect(renewed).toBeNull();
+    expect((renewed as OauthToken).accessToken).toBe(TOKEN_TWO);
     expect(w.session.data).toEqual({});
     expect(await oauth.status()).toEqual([{ host: HOST, clientId: OTHER_KEY, signedIn: null }]);
     expect(revoked(w)).toEqual(expect.arrayContaining([TOKEN_ONE, TOKEN_TWO]));
   });
 
-  it('U147: Save of the same consumer key gives the waiting request nothing, and the sign-in stays', async () => {
+  it('U147: Save of the same consumer key leaves a renewal alone', async () => {
     const { w, oauth, renewed } = await finishingDuringTheRead((oauth) => oauth.saveApp(HOST, CLIENT_ID));
-    expect(renewed).toBeNull();
-    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_ONE);
-    expect(revoked(w)).toEqual([TOKEN_TWO]);
+    expect((renewed as OauthToken).accessToken).toBe(TOKEN_TWO);
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_TWO);
+    expect(revoked(w)).toEqual([TOKEN_ONE]);
     expect(await oauth.status()).toEqual([
       { host: HOST, clientId: CLIENT_ID, signedIn: { username: 'admin@example.com', userId: USER_ID } },
     ]);
   });
 
-  it('U136: a sign-in window that is open while the same app is saved again says why it was cancelled', async () => {
+  it('U136: a sign-in window that is open while the same app is saved again is not cancelled', async () => {
     const w = world();
     const oauth = createOauth(w.deps);
     await oauth.saveApp(HOST, CLIENT_ID);
@@ -966,11 +966,8 @@ describe('a renewal that finishes while Remove or Save reads the app list', () =
     await gate.reached;
     expect(await oauth.saveApp(HOST, CLIENT_ID)).toEqual({ ok: true, host: HOST });
     gate.release();
-    expect(await signIn).toEqual({
-      ok: false,
-      error: `The sign-in to ${HOST} was cancelled: its app was saved while it was running. Nothing was signed in.`,
-    });
-    expect(w.session.data).toEqual({});
+    expect(await signIn).toMatchObject({ ok: true, username: 'admin@example.com' });
+    expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_ONE);
   });
 });
 
@@ -1237,9 +1234,15 @@ describe('signing out', () => {
     expect(await oauth.status()).toEqual([{ host: HOST, clientId: `${CLIENT_ID}.new`, signedIn: null }]);
   });
 
-  it('U136: saving the same app again keeps the sign-in', async () => {
-    const { oauth } = await signedIn();
-    await oauth.saveApp(HOST, CLIENT_ID);
+  it('U136: saving the same app again keeps the sign-in and writes nothing to a store', async () => {
+    const { w, oauth } = await signedIn();
+    const written: string[] = [];
+    w.local.set = async () => void written.push('settings');
+    w.session.set = async () => void written.push('session');
+    w.session.remove = async () => void written.push('session');
+    expect(await oauth.saveApp(HOST, CLIENT_ID)).toEqual({ ok: true, host: HOST });
+    expect(written).toEqual([]);
+    expect(revoked(w)).toEqual([]);
     expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_ONE);
   });
 });
@@ -1304,6 +1307,20 @@ describe('a store that fails while the sign-in is changed', () => {
     removalFails(w);
     expect(await oauth.saveApp(HOST, OTHER_KEY)).toEqual(notRemoved);
     expect(revoked(w)).toEqual([TOKEN_ONE]);
+  });
+
+  it('U136: Save of another consumer key while the app list cannot be read cancels nothing', async () => {
+    const w = world();
+    const oauth = createOauth(w.deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    const gate = held(w);
+    const signIn = oauth.signIn(HOST);
+    await gate.reached;
+    readFailsOnce(w);
+    expect(await oauth.saveApp(HOST, OTHER_KEY)).toEqual(notRead);
+    gate.release();
+    expect(await signIn).toMatchObject({ ok: true });
+    expect(await oauth.status()).toEqual(signedInStatus);
   });
 
   it('U136: Save for one org while the app list cannot be read keeps the apps of the other orgs', async () => {

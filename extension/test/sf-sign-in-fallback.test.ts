@@ -412,9 +412,11 @@ describe('a sign-in that ends while a request is on its way', () => {
     expect(withToken(w)).toEqual([]);
   });
 
-  const endings: Array<[string, (oauth: Oauth) => Promise<unknown>]> = [
-    ['Sign out', (oauth) => oauth.signOut(HOST)],
-    ['Remove', (oauth) => oauth.removeApp(HOST)],
+  const OTHER_KEY = '3MVG9TESTCONSUMERKEY.new';
+  const endings: Array<[string, (oauth: Oauth) => Promise<unknown>, 'with the click' | 'after the app list is read']> = [
+    ['Sign out', (oauth) => oauth.signOut(HOST), 'with the click'],
+    ['Remove', (oauth) => oauth.removeApp(HOST), 'with the click'],
+    ['Save of another consumer key', (oauth) => oauth.saveApp(HOST, OTHER_KEY), 'after the app list is read'],
   ];
   const speeds: Array<[string, StoreDelays]> = [
     ['a slower settings store', { local: 25, session: 1 }],
@@ -422,9 +424,11 @@ describe('a sign-in that ends while a request is on its way', () => {
     ['stores of equal speed', { local: 5, session: 5 }],
   ];
 
-  it.each(endings.flatMap(([name, end]) => speeds.map(([speed, delays]) => [name, speed, end, delays] as const)))(
+  it.each(
+    endings.flatMap(([name, end, step]) => speeds.map(([speed, delays]) => [name, speed, end, delays, step] as const)),
+  )(
     'U147: %s while the session is tried, with %s: the token is not sent after the step that ends the sign-in',
-    async (_name, _speed, end, delays) => {
+    async (_name, _speed, end, delays, step) => {
       const w = world({ delays });
       let removalSent = false;
       const remove = w.session.remove;
@@ -448,13 +452,36 @@ describe('a sign-in that ends while a request is on its way', () => {
       }) as unknown as typeof fetch;
       const resp = await w.run({ method: 'POST', body: '{"Name":"x"}' });
       expect(await ending).toMatchObject({ ok: true });
-      expect(withToken(w)).toEqual([]);
-      expect(removalSentWithTheCall).toBe(true);
+      if (step === 'with the click') {
+        expect(withToken(w)).toEqual([]);
+        expect(removalSentWithTheCall).toBe(true);
+      }
       expect(sentAfterTheStep).toEqual([]);
-      expect(resp).toMatchObject({ ok: false, signIn: 'signed-out' });
+      expect(resp).toMatchObject(withToken(w).length > 0 ? { ok: true } : { ok: false, signIn: 'signed-out' });
       expect(w.session.data[`sfdtSignIn_${HOST}`]).toBeUndefined();
     },
   );
+
+  it('U147: Save of another consumer key while the token is read for sending: the request left before the step and goes out', async () => {
+    const w = world({ delays: { local: 25, session: 1 } });
+    w.cookies = {};
+    const read = w.session.get;
+    let reads = 0;
+    let saving: Promise<unknown> | null = null;
+    w.session.get = async (key: string) => {
+      const value = await read(key);
+      if (key === `sfdtSignIn_${HOST}` && (reads += 1) === 2) saving = w.oauth.saveApp(HOST, OTHER_KEY);
+      return value;
+    };
+    const resp = await w.run({ method: 'POST', body: '{"Name":"x"}' });
+    expect(saving).not.toBeNull();
+    expect(resp).toMatchObject({ ok: true });
+    expect(withToken(w).map((c) => c.bearer)).toEqual([TOKEN]);
+    expect(await saving).toMatchObject({ ok: true });
+    expect(w.session.data[`sfdtSignIn_${HOST}`]).toBeUndefined();
+    expect(await w.run()).toMatchObject({ ok: false, signIn: 'signed-out' });
+    expect(withToken(w)).toHaveLength(1);
+  });
 
   it('U147: a renewal while the session is tried: the call goes out with the new token', async () => {
     const w = world();
