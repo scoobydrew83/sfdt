@@ -346,11 +346,12 @@ describe.skipIf(process.platform === 'win32')('sfdt apex capture as a process', 
 
   it('G21: a third signal during a delete that hangs ends the wait: its sf call is ended, and the output names the flag and how to delete it', async () => {
     project([...ORG, ...NO_FLAG.map((rule) => (rule.match[2] === 'delete' ? { ...rule, sleepMs: 120_000 } : rule))]);
-    const ready = path.join(sf.root, 'ready');
-    const script = `require('fs').writeFileSync(${JSON.stringify(ready)}, ''); setInterval(() => {}, 1000);`;
+    const pidFile = path.join(sf.root, 'pid');
+    const commandPid = () => fs.existsSync(pidFile) && Number(fs.readFileSync(pidFile, 'utf8'));
+    const script = `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`;
     const { child, done } = start(['--', process.execPath, '-e', script], { ownGroup: true });
-    await until(() => fs.existsSync(ready));
-    asTheTerminalDoes(child, 'SIGINT');
+    await until(() => commandPid() > 0);
+    process.kill(commandPid(), 'SIGINT');
     await until(() => called('apex', 'trace', 'delete'));
     await pause(300);
     asTheTerminalDoes(child, 'SIGINT');
