@@ -2,7 +2,6 @@ import fs from 'fs-extra';
 import { print as defaultPrint } from './output.js';
 import { showControlChars } from './control-chars.js';
 import {
-  AGENT_API_VERSION,
   hasAgentMetadata,
   resolveAgentChecksMode,
   readAgentDelta,
@@ -103,12 +102,10 @@ export async function prepareAgentRelease({ config, org, prep, options = {}, pri
   if (mode !== 'off') {
     const apiVersion = await manifestApiVersion(prep.manifestPath);
     let found = { problems: [], warnings: [], notChecked: [] };
-    let applies = true;
     if (sourceError) {
       found.notChecked.push({ rule: 'source', component: 'agent metadata', message: `Not checked: the agent metadata could not be read from the project (${sourceError}).` });
     } else if (!agentChecksApply(model, apiVersion)) {
-      applies = false;
-      print.info(`Agent checks: not run for bundles in a manifest below API version ${AGENT_API_VERSION}.0.`);
+      found = checkAgentRelease({ model, org: null, manifestApiVersion: apiVersion, publish });
     } else {
       print.info(`Agent checks (${mode}): comparing the agent metadata of the delta with ${showControlChars(org)}...`);
       const orgState = await readAgentOrgState(org, {
@@ -125,7 +122,7 @@ export async function prepareAgentRelease({ config, org, prep, options = {}, pri
       warnings: cleaned(found.warnings),
       notChecked: cleaned(found.notChecked),
     };
-    if (applies) printChecks(checks, print);
+    printChecks(checks, print);
   }
   if (!checks?.blocked) printPlan(plan, { dryRun: !!options.dryRun }, print);
   return { blocked: !!checks?.blocked, checks, plan };
@@ -133,21 +130,35 @@ export async function prepareAgentRelease({ config, org, prep, options = {}, pri
 
 const notAttempted = (entries) => entries.map((entry) => (isPlanned(entry) ? { ...entry, status: 'not-attempted' } : entry));
 
-export async function finishAgentRelease(release, { config, org, options = {}, deployed = false, print = defaultPrint }) {
+const actionsOf = (published, activated, status) => [
+  ...published.filter((p) => p.status === status).map((p) => `publish ${p.bundle}`),
+  ...activated.filter((a) => a.status === status).map((a) => `activate ${a.agent}`),
+];
+
+export async function finishAgentRelease(release, { config, org, options = {}, deployed = false, gated = null, print = defaultPrint }) {
   if (!release) return null;
   const { checks, plan } = release;
   const planned = [...plan.publish, ...plan.activate].some(isPlanned);
-  if (!deployed || !planned) return { checks, published: notAttempted(plan.publish), activated: notAttempted(plan.activate), failure: null };
+  if (!deployed || !planned) {
+    const gateAfterDeploy = !deployed && !options.dryRun && gated?.salesforceOk === true && !!gated.advisoryGate?.failed;
+    if (planned && gateAfterDeploy) {
+      const left = actionsOf(plan.publish, plan.activate, 'planned').join(', ');
+      print.warning(`Agent actions not attempted (${left}): the advisory gate failed the run. Salesforce completed the deploy and the metadata is in the org.`);
+    }
+    return { checks, published: notAttempted(plan.publish), activated: notAttempted(plan.activate), failure: null };
+  }
   if (options.dryRun) return { checks, published: plan.publish, activated: plan.activate, failure: null };
 
   const done = await runAgentRelease(plan, { org, cwd: config._projectRoot, print });
   if (done.failure) {
+    const left = actionsOf(done.published, done.activated, 'not-attempted');
     print.error(showControlChars(done.failure));
-    const left = [
-      ...done.published.filter((p) => p.status === 'not-attempted').map((p) => `publish ${p.bundle}`),
-      ...done.activated.filter((a) => a.status === 'not-attempted').map((a) => `activate ${a.agent}`),
-    ];
     if (left.length) print.warning(`Not attempted after this failure: ${left.join(', ')}.`);
   }
   return { checks, published: done.published, activated: done.activated, failure: done.failure ? showControlChars(done.failure) : null };
+}
+
+export function agentReleaseSummary(agents) {
+  if (!agents?.failure) return {};
+  return { agentRelease: { failure: agents.failure, notAttempted: actionsOf(agents.published, agents.activated, 'not-attempted') } };
 }

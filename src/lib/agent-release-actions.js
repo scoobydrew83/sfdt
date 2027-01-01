@@ -79,7 +79,8 @@ async function runSf(args, cwd) {
   const reply = safeParse(res?.stdout) ?? safeParse(res?.stderr);
   if (!reply || typeof reply !== 'object') {
     const said = oneLine(res?.stderr || res?.shortMessage || res?.message || '');
-    return { ok: false, message: res?.exitCode === 0 || !said ? 'the answer of sf could not be read' : said };
+    const ended = res?.exitCode === 0;
+    return { ok: false, unknown: ended, message: ended || !said ? 'the answer of sf could not be read' : said };
   }
   if (res.exitCode === 0 && (reply.status ?? 0) === 0 && reply.result?.success === true) return { ok: true, result: reply.result };
   return { ok: false, message: oneLine(reply.message) || 'sf reported no success' };
@@ -113,9 +114,11 @@ export async function runAgentRelease(plan, { org, cwd, print }) {
     print.info(`Publishing the bundle ${entry.bundle} to ${org}...`);
     const run = await runSf(buildPublishArgs(entry.bundle, org), cwd);
     if (!run.ok) {
-      entry.status = 'failed';
+      entry.status = run.unknown ? 'unknown' : 'failed';
       entry.reason = run.message;
-      failure = `The metadata was deployed, but the bundle ${entry.bundle} was not published: ${run.message}`;
+      failure = run.unknown
+        ? `The metadata was deployed. The bundle ${entry.bundle} may have been published: sf ended with exit code 0, and its answer could not be read. Check the versions of ${entry.agent} in ${org} before you run this again: a publish adds a version each time.`
+        : `The metadata was deployed, but the bundle ${entry.bundle} was not published: ${run.message}`;
       continue;
     }
     const publishedAs = AGENT_NAME.test(String(run.result.botDeveloperName ?? '')) ? run.result.botDeveloperName : entry.agent;

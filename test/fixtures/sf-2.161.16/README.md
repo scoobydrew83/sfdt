@@ -431,6 +431,8 @@ trace of an error was cut after its first line.
 - `deploy-*.json`: `sf project deploy start --json` refused by the org, each for one rule of the agent
   checks (`deploy-definition-alone`, `deploy-version-alone`, `deploy-bundle-alone`,
   `deploy-draft-with-definition`, `deploy-legacy-mix`, `deploy-active-version`).
+  `deploy-new-version-alone-existing-agent.json` is the same command accepted by the org: a new Agent
+  Script version of an agent that is already there, without its bundle.
 - `bot-definitions.json` and `users.json`: the two `sf data query --json` answers the checks read
   (`BotDefinition` with its `BotVersions`, and `User`). `org-display-apiversion.json`:
   `sf org display --json`, cut down to `apiVersion`.

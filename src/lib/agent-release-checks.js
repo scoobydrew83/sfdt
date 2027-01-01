@@ -7,6 +7,7 @@ export const AGENT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,79}$/;
 const SERVICE_AGENT = 'EinsteinServiceAgent';
 const MANIFEST = 'package.xml';
 const TARGET_ORG = 'target org';
+const AGENT_USER_KEY = 'default_agent_user';
 
 const membersOf = (additive, type) => Array.from(additive?.[type] ?? []);
 const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
@@ -35,25 +36,27 @@ function xmlValue(xml, tag) {
   return value || null;
 }
 
+const SCRIPT_VALUE = /^\s*(?:"([^"]*)"\s*|([^\s"'#][^\s"']*)(?:\s+|$))?(?:#.*)?$/;
+
 function agentScriptConfig(script, key) {
-  if (typeof script !== 'string') return null;
+  if (typeof script !== 'string') return { value: null, unread: false };
   const lines = script.split(/\r?\n/);
-  const start = lines.findIndex((line) => /^config:\s*$/.test(line));
-  if (start < 0) return null;
-  for (const line of lines.slice(start + 1)) {
+  const entry = new RegExp(`^\\s+${key}\\s*:(.*)$`);
+  const start = lines.findIndex((line) => /^config\s*:\s*(?:#.*)?$/.test(line));
+  for (const line of start < 0 ? [] : lines.slice(start + 1)) {
+    if (line.startsWith('#')) continue;
     if (/^\S/.test(line)) break;
-    const match = line.match(new RegExp(`^\\s+${key}:\\s*(.*?)\\s*$`));
+    const match = line.match(entry);
     if (!match) continue;
-    const value = match[1].replace(/^(["'])(.*)\1$/, '$2').trim();
-    return value || null;
+    const value = SCRIPT_VALUE.exec(match[1]);
+    return value ? { value: (value[1] ?? value[2] ?? '').trim() || null, unread: false } : { value: null, unread: true };
   }
-  return null;
+  return { value: null, unread: new RegExp(`^\\s*${key}\\s*:`, 'm').test(script) };
 }
 
 function versionMember(member) {
-  const at = member.lastIndexOf('#');
-  const number = at > 0 ? Number(member.slice(at + 1)) : NaN;
-  return Number.isInteger(number) ? { agent: member.slice(0, at), version: number } : { agent: member, version: null };
+  const match = /^(.+)#(\d+)$/.exec(member);
+  return match ? { agent: match[1], version: Number(match[2]) } : { agent: member, version: null };
 }
 
 function botVersionMember(member) {
@@ -86,14 +89,16 @@ export function readAgentDelta(additive, components = []) {
         const script = fileEnding(component, '.agent');
         const target = xmlValue(xml?.raw, 'target');
         const committed = target ? botVersionMember(target) : null;
+        const user = agentScriptConfig(script?.text, AGENT_USER_KEY);
         model.bundles.push({
           name,
           component: label,
           target,
-          agent: committed?.agent ?? agentScriptConfig(script?.raw, 'developer_name') ?? name,
+          agent: committed?.agent ?? agentScriptConfig(script?.raw, 'developer_name').value ?? name,
           version: committed?.version ?? null,
-          agentUser: agentScriptConfig(script?.text, 'default_agent_user'),
-          rawAgentUser: agentScriptConfig(script?.raw, 'default_agent_user'),
+          agentUser: user.value,
+          rawAgentUser: agentScriptConfig(script?.raw, AGENT_USER_KEY).value,
+          userLineUnread: user.unread,
         });
       }
     }
@@ -147,14 +152,24 @@ export function checkAgentRelease({ model, org, manifestApiVersion = null, publi
   const problems = [];
   const warnings = [];
   const notChecked = [];
-  if (!agentChecksApply(model, manifestApiVersion)) return { problems, warnings, notChecked };
-
   const problem = (rule, component, message, fix) => problems.push({ rule, component, message, fix });
   const unanswered = (rule, component, reason) => notChecked.push({ rule, component, message: `Not checked: ${reason}.` });
   const definitionOf = (agent) => model.definitions.find((d) => sameName(d.name, agent));
   const versionsOf = (agent) => model.versions.filter((v) => sameName(v.agent, agent));
 
-  for (const label of model.notSent) unanswered('source', label, 'the deploy does not read it from the project (for example .forceignore), so it is not sent');
+  for (const label of model.notSent) {
+    unanswered('source', label, "sfdt did not find it in the project's package directories (.forceignore can leave it out), so its rules were not checked");
+  }
+  if (!agentChecksApply(model, manifestApiVersion)) {
+    for (const b of model.bundles) {
+      unanswered(
+        'manifest-api-version',
+        b.component,
+        `the manifest is at API version ${manifestApiVersion.toFixed(1)}, and sfdt checks agent bundles from API version ${API_VERSION_TEXT}`,
+      );
+    }
+    return { problems, warnings, notChecked };
+  }
   for (const e of model.replacementErrors) {
     problem(
       'replacement',
@@ -215,12 +230,22 @@ export function checkAgentRelease({ model, org, manifestApiVersion = null, publi
       }
     }
     if (v.script && !model.bundles.some((b) => b.target && sameName(b.agent, v.agent) && b.version === v.version)) {
-      problem(
-        'script-needs-bundle',
-        v.component,
-        `${v.agent}#${v.version} is built with Agent Script and the delta does not hold its committed bundle. Salesforce refuses the version without its Agent Script source.`,
-        `Add the AiAuthoringBundle with <target>${v.agent}.v${v.version}</target> to the same deploy.`,
-      );
+      const bundleFix = `Add the AiAuthoringBundle with <target>${v.agent}.v${v.version}</target> to the same deploy.`;
+      if (!target.known) unanswered('script-needs-bundle', v.component, target.reason);
+      else if (!target.exists) {
+        problem(
+          'script-needs-bundle',
+          v.component,
+          `${v.agent}#${v.version} is built with Agent Script, the delta does not hold its committed bundle, and the agent ${v.agent} is not in the target org. Salesforce refuses the version of a new agent without its Agent Script source.`,
+          bundleFix,
+        );
+      } else if (!target.versions.some((t) => t.number === v.version)) {
+        warnings.push({
+          rule: 'script-needs-bundle',
+          component: v.component,
+          message: `${v.agent}#${v.version} is built with Agent Script and the delta does not hold its committed bundle. Salesforce accepts it, because the agent is in the target org, and the version is then there without its Agent Script source. ${bundleFix}`,
+        });
+      }
     }
     if (!target.known) unanswered('active-version', v.component, target.reason);
     else if (target.versions.some((t) => t.number === v.version && String(t.status).toLowerCase() === 'active')) {
@@ -301,7 +326,8 @@ export function checkAgentRelease({ model, org, manifestApiVersion = null, publi
     }
   }
   for (const b of model.bundles) {
-    if (b.agentUser) checkUser(b.component, 'default_agent_user', b.agentUser);
+    if (b.userLineUnread) unanswered('agent-user', b.component, `the ${AGENT_USER_KEY} line of its Agent Script file could not be read`);
+    if (b.agentUser) checkUser(b.component, AGENT_USER_KEY, b.agentUser);
     if (!publish.includes(b.name) || !b.rawAgentUser || sameName(b.rawAgentUser, b.agentUser ?? '')) continue;
     const state = userState(org, b.rawAgentUser);
     if (state.known && !state.active) {

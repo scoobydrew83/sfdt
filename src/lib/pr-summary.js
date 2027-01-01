@@ -35,6 +35,7 @@ const SOURCE_HINT = {
   quality: 'run "sfdt quality --gate" first',
 };
 
+const AGENT_FAILURE_LIMIT = 600;
 const SEVERITY_NAMES = { 1: 'Critical', 2: 'High', 3: 'Moderate', 4: 'Low', 5: 'Info' };
 
 /**
@@ -115,10 +116,17 @@ export function renderDeploySummary(r) {
   const verb = r.validation ? 'Validation' : 'Deploy';
   const gate = r.advisoryGate?.failed ? r.advisoryGate : null;
   const gatedOnly = !r.ok && !!gate && r.salesforceOk === true;
-  const status = r.ok ? 'passed' : gatedOnly ? 'completed, advisory gate failed' : 'failed';
+  const agentFailure = typeof r.agentRelease?.failure === 'string' ? r.agentRelease.failure : '';
+  const agentsOnly = !r.ok && !gate && r.salesforceOk === true && !r.validation && !!agentFailure;
+  const status = r.ok ? 'passed' : gatedOnly ? 'completed, advisory gate failed' : agentsOnly ? 'completed, agent release failed' : 'failed';
   const lines = [`### SFDT Smart ${verb}: ${status}`, ''];
-  if (gatedOnly) {
+  if (gatedOnly || agentsOnly) {
     lines.push(`- **Salesforce:** ${r.validation ? 'the validation completed; no changes were applied' : 'the deploy completed; the metadata is in the org'}`);
+  }
+  if (agentsOnly) {
+    const left = Array.isArray(r.agentRelease.notAttempted) ? r.agentRelease.notAttempted : [];
+    lines.push(`- **Agent release:** failed: ${plainText(agentFailure, { limit: AGENT_FAILURE_LIMIT })}`);
+    if (left.length) lines.push(`- **Not attempted:** ${left.map((action) => plainText(action)).join(', ')}`);
   }
   if (gate) {
     const why = gate.unread

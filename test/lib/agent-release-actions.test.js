@@ -211,4 +211,31 @@ describe('publishing and activating agents after a smart deploy (G15)', () => {
     expect(done.activated[0].status).toBe('failed');
     expect(done.failure).toContain('the answer of sf could not be read');
   });
+
+  it('G15: a publish that sf ends with exit code 0 and an answer that cannot be read may have been published, and the run says to check the org', async () => {
+    execa.mockImplementation(async (_cmd, args) => {
+      if (kind(args) === 'agent publish') return { stdout: 'Published.\n', stderr: '', exitCode: 0 };
+      return ok('bot-definitions.json');
+    });
+    const plan = planAgentRelease(model({ bundles: [draft('Third_Agent'), draft('Other_Agent')] }), { publishAgents: true, activateAgents: true });
+    const done = await runAgentRelease(plan, { org: 'uat', cwd: '/project', print: quiet() });
+    expect(done.failure).toBe(
+      'The metadata was deployed. The bundle Third_Agent may have been published: sf ended with exit code 0, and its answer could not be read. Check the versions of Third_Agent in uat before you run this again: a publish adds a version each time.',
+    );
+    expect(done.failure).not.toContain('was not published');
+    expect(done.published.map((p) => [p.bundle, p.status])).toEqual([
+      ['Third_Agent', 'unknown'],
+      ['Other_Agent', 'not-attempted'],
+    ]);
+    expect(sfCalls().filter((a) => kind(a) === 'agent publish')).toHaveLength(1);
+    expect(sfCalls().map(kind)).not.toContain('agent activate');
+
+    execa.mockImplementation(async (_cmd, args) => {
+      if (kind(args) === 'agent publish') return { stdout: 'no json', stderr: 'it broke', exitCode: 1 };
+      return ok('bot-definitions.json');
+    });
+    const failed = await runAgentRelease(planAgentRelease(model({ bundles: [draft('Third_Agent')] }), { publishAgents: true }), { org: 'uat', cwd: '/project', print: quiet() });
+    expect(failed.failure).toBe('The metadata was deployed, but the bundle Third_Agent was not published: it broke');
+    expect(failed.published[0].status).toBe('failed');
+  });
 });

@@ -10,7 +10,7 @@ vi.mock('../../src/lib/agent-release-actions.js', async (importOriginal) => ({ .
 import { readAgentSource } from '../../src/lib/agent-release-source.js';
 import { readAgentOrgState } from '../../src/lib/agent-release-org.js';
 import { runAgentRelease } from '../../src/lib/agent-release-actions.js';
-import { prepareAgentRelease, finishAgentRelease } from '../../src/lib/agent-release.js';
+import { prepareAgentRelease, finishAgentRelease, agentReleaseSummary } from '../../src/lib/agent-release.js';
 
 const quiet = () => ({ info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), step: vi.fn() });
 const said = (print) => Object.values(print).flatMap((fn) => fn.mock.calls.flat()).join('\n');
@@ -111,5 +111,86 @@ describe('the agent release step of a smart deploy (G15)', () => {
     expect(done.failure).toBe('The metadata was deployed, but version 3 of Good_Agent was not activated: no\\x1b[31m');
     expect(print.error).toHaveBeenCalledWith(done.failure);
     expect(print.warning).toHaveBeenCalledWith('Not attempted after this failure: publish B, activate Other.');
+  });
+
+  it('G15: agent members that are not found in the project are reported as not checked, not as an API version matter', async () => {
+    readAgentSource.mockResolvedValue({ components: [] });
+    const print = quiet();
+    const release = await prepareAgentRelease({ config, org: 'uat', prep: { additive, manifestPath }, print });
+    expect(said(print)).not.toContain('API version');
+    expect(release.blocked).toBe(false);
+    expect(release.checks.notChecked).toEqual([
+      {
+        rule: 'source',
+        component: 'AiAgentDefinitionVersion:Good_Agent#3',
+        message: "Not checked: sfdt did not find it in the project's package directories (.forceignore can leave it out), so its rules were not checked.",
+      },
+    ]);
+    expect(said(print)).toContain('AiAgentDefinitionVersion:Good_Agent#3 [source]: Not checked: sfdt did not find it');
+    expect(said(print)).toContain('no problem found in what could be checked');
+    expect(readAgentOrgState).not.toHaveBeenCalled();
+  });
+
+  it('G15: bundles in a manifest below API 68 are listed as not checked with the reason, and the org is not asked', async () => {
+    fs.writeFileSync(manifestPath, '<Package><version>67.0</version></Package>');
+    const bundleFiles = [
+      { path: 'b.bundle-meta.xml', raw: '<target>Old_Agent.v1</target>', text: '<target>Old_Agent.v1</target>', error: null },
+      { path: 'b.agent', raw: 'config:\n    default_agent_user: "nobody@example.com"\n', text: 'config:\n    default_agent_user: "nobody@example.com"\n', error: null },
+    ];
+    readAgentSource.mockResolvedValue({ components: [{ type: 'AiAuthoringBundle', name: 'Old_Agent_1', files: bundleFiles }] });
+    const print = quiet();
+    const release = await prepareAgentRelease({ config, org: 'uat', prep: { additive: { AiAuthoringBundle: ['Old_Agent_1'] }, manifestPath }, print });
+    expect(release.blocked).toBe(false);
+    expect(release.checks.problems).toEqual([]);
+    expect(release.checks.notChecked).toEqual([
+      {
+        rule: 'manifest-api-version',
+        component: 'AiAuthoringBundle:Old_Agent_1',
+        message: 'Not checked: the manifest is at API version 67.0, and sfdt checks agent bundles from API version 68.0.',
+      },
+    ]);
+    expect(said(print)).toContain('AiAuthoringBundle:Old_Agent_1 [manifest-api-version]: Not checked: the manifest is at API version 67.0');
+    expect(said(print)).toContain('no problem found in what could be checked');
+    expect(readAgentOrgState).not.toHaveBeenCalled();
+  });
+
+  it('G15: when the advisory gate failed a deploy that Salesforce completed, one line says the agent actions were not attempted and the metadata is in the org', async () => {
+    const options = { publishAgents: true, activateAgents: true };
+    const release = await prepareAgentRelease({ config, org: 'uat', prep: { additive, manifestPath }, options, print: quiet() });
+    const line = 'Agent actions not attempted (activate Good_Agent): the advisory gate failed the run. Salesforce completed the deploy and the metadata is in the org.';
+
+    const gateFailed = { ok: false, salesforceOk: true, advisoryGate: { failed: true, unread: true, blocking: [] } };
+    const gatedPrint = quiet();
+    const gated = await finishAgentRelease(release, { config, org: 'uat', options, deployed: false, gated: gateFailed, print: gatedPrint });
+    expect(gated.activated).toEqual([{ agent: 'Good_Agent', version: 3, status: 'not-attempted' }]);
+    expect(gated.failure).toBe(null);
+    expect(gatedPrint.warning.mock.calls).toEqual([[line]]);
+    expect(runAgentRelease).not.toHaveBeenCalled();
+
+    const rejected = quiet();
+    await finishAgentRelease(release, { config, org: 'uat', options, deployed: false, gated: { ...gateFailed, salesforceOk: false }, print: rejected });
+    expect(said(rejected)).toBe('');
+
+    const validated = quiet();
+    await finishAgentRelease(release, { config, org: 'uat', options: { ...options, dryRun: true }, deployed: false, gated: gateFailed, print: validated });
+    expect(said(validated)).toBe('');
+
+    const nothingAsked = quiet();
+    const plain = await prepareAgentRelease({ config, org: 'uat', prep: { additive, manifestPath }, print: quiet() });
+    await finishAgentRelease(plain, { config, org: 'uat', deployed: false, gated: gateFailed, print: nothingAsked });
+    expect(said(nothingAsked)).toBe('');
+  });
+
+  it('G15: the saved summary of a run takes the failure of the agent release and what was left undone, and nothing when there is none', () => {
+    const failure = 'The metadata was deployed, but the bundle B was not published: no';
+    const failed = {
+      checks: null,
+      published: [{ bundle: 'B', agent: 'B', status: 'failed' }, { bundle: 'C', agent: 'C', status: 'not-attempted' }],
+      activated: [{ agent: 'Good_Agent', version: 3, status: 'not-attempted' }, { agent: 'Odd', version: 1, status: 'skipped' }],
+      failure,
+    };
+    expect(agentReleaseSummary(failed)).toEqual({ agentRelease: { failure, notAttempted: ['publish C', 'activate Good_Agent'] } });
+    expect(agentReleaseSummary({ ...failed, failure: null })).toEqual({});
+    expect(agentReleaseSummary(null)).toEqual({});
   });
 });

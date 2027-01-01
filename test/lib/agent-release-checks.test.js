@@ -128,6 +128,7 @@ describe('agent release checks (G15)', () => {
         version: 2,
         agentUser: 'agent.target@example.com',
         rawAgentUser: 'agent.source@example.com',
+        userLineUnread: false,
       },
       {
         name: 'Draft_Agent_7',
@@ -137,6 +138,7 @@ describe('agent release checks (G15)', () => {
         version: null,
         agentUser: null,
         rawAgentUser: null,
+        userLineUnread: false,
       },
     ]);
   });
@@ -251,7 +253,7 @@ describe('agent release checks (G15)', () => {
     expect(agentChecksApply(model, 67)).toBe(false);
     expect(agentChecksApply(model, 68)).toBe(true);
     expect(agentChecksApply(deltaOf([definition('Check_Agent')]), 67)).toBe(true);
-    expect(check(model, orgWith(), { manifestApiVersion: 67 })).toEqual({ problems: [], warnings: [], notChecked: [] });
+    expect(check(model, orgWith(), { manifestApiVersion: 67 })).toMatchObject({ problems: [], warnings: [] });
   });
 
   it('G15: a version that is active in the target is a problem, as Salesforce refused it', () => {
@@ -352,6 +354,133 @@ describe('agent release checks (G15)', () => {
     for (const ok of ['Good_Agent', 'A', 'ns__Agent_2']) expect(AGENT_NAME.test(ok), ok).toBe(true);
     for (const bad of ['', '1Agent', 'Good Agent', "Good'Agent", 'Good-Agent', '--json', 'A#1', 'Ä', `A${'b'.repeat(80)}`, 'Good\nAgent']) {
       expect(AGENT_NAME.test(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('G15: an Agent Script version without its bundle is accepted for an agent that is in the target, as Salesforce accepted it', () => {
+    const accepted = fixture('deploy-new-version-alone-existing-agent.json');
+    expect(accepted.result.success).toBe(true);
+    expect([...new Set(accepted.result.files.map((f) => `${f.type}:${f.fullName}`))]).toEqual(['AiAgentDefinitionVersion:Live_Agent#3']);
+
+    const alone = deltaOf([version('Live_Agent#3')]);
+    const newVersion = check(alone, orgWith({ agents: { Live_Agent: [{ number: 1, status: 'Inactive' }, { number: 2, status: 'Active' }] } }));
+    expect(newVersion.problems).toEqual([]);
+    expect(named(newVersion.warnings)).toEqual(['script-needs-bundle AiAgentDefinitionVersion:Live_Agent#3']);
+    expect(newVersion.warnings[0].message).toContain('without its Agent Script source');
+    expect(newVersion.warnings[0].message).toContain('<target>Live_Agent.v3</target>');
+
+    const knownVersion = check(alone, orgWith({ agents: { Live_Agent: [{ number: 3, status: 'Inactive' }] } }));
+    expect(knownVersion).toEqual({ problems: [], warnings: [], notChecked: [] });
+
+    const withDefinition = check(deltaOf([definition('Live_Agent'), version('Live_Agent#3')]), orgWith({ agents: { Live_Agent: [{ number: 2, status: 'Active' }] } }));
+    expect(withDefinition.problems).toEqual([]);
+  });
+
+  it('G15: an Agent Script version without its bundle is a problem only for an agent that is not in the target, and not checked when the org gave no answer', () => {
+    const alone = deltaOf([definition('Live_Agent'), version('Live_Agent#3')]);
+    const fresh = check(alone);
+    expect(named(fresh.problems)).toEqual(['script-needs-bundle AiAgentDefinitionVersion:Live_Agent#3']);
+    expect(fresh.problems[0].message).toContain('is not in the target org');
+
+    const unknown = check(alone, unansweredOrg());
+    expect(unknown.problems).toEqual([]);
+    expect(named(unknown.notChecked)).toContain('script-needs-bundle AiAgentDefinitionVersion:Live_Agent#3');
+
+    const complete = deltaOf([definition('Live_Agent'), version('Live_Agent#3'), bundle('Live_Agent_3', { target: 'Live_Agent.v3', agent: 'Live_Agent' })]);
+    expect(named(check(complete, unansweredOrg()).notChecked)).not.toContain('script-needs-bundle AiAgentDefinitionVersion:Live_Agent#3');
+  });
+
+  const REAL_SCRIPT = fs.readFileSync(
+    path.join(FIXTURES, 'project', 'force-app', 'main', 'default', 'aiAuthoringBundles', 'Good_Agent_1', 'Good_Agent_1.agent'),
+    'utf8',
+  );
+  const NAME_LINE = '    developer_name: "Good_Agent"';
+  const USER_LINE = '    default_agent_user: "agent.source@example.com"';
+  const scripted = (edit) => {
+    const script = edit(REAL_SCRIPT);
+    expect(script).not.toBe(REAL_SCRIPT);
+    return readAgentDelta({ AiAuthoringBundle: ['Good_Agent_1'] }, [
+      { type: 'AiAuthoringBundle', name: 'Good_Agent_1', files: [file('Good_Agent_1.bundle-meta.xml', bundleXml(null)), file('Good_Agent_1.agent', script)] },
+    ]).bundles[0];
+  };
+
+  it('G15: the Agent Script reader takes comments and a space before the colon, which are valid Agent Script', () => {
+    const forms = {
+      'a comment behind the quoted user': (s) => s.replace(USER_LINE, `${USER_LINE}  # the user of the source org`),
+      'a comment right behind the quoted user': (s) => s.replace(USER_LINE, `${USER_LINE}# the user`),
+      'a comment behind config:': (s) => s.replace('\nconfig:\n', '\nconfig:   # who the agent is\n'),
+      'a comment line at column 0 inside the block': (s) => s.replace(NAME_LINE, `# a note\n${NAME_LINE}\n# default_agent_user: "nobody@example.com"`),
+      'a space before the colon': (s) =>
+        s.replace('\nconfig:\n', '\nconfig :\n').replace(NAME_LINE, NAME_LINE.replace(':', ' :')).replace(USER_LINE, USER_LINE.replace(':', ' :')),
+      'all of them': (s) =>
+        s
+          .replace('\nconfig:\n', '\nconfig : # who\n# a note\n')
+          .replace(NAME_LINE, `${NAME_LINE.replace(':', ' :')} # name`)
+          .replace(USER_LINE, `${USER_LINE.replace(':', ' :')}   # user`),
+      'Windows line ends': (s) => s.replaceAll('\n', '\r\n'),
+    };
+    for (const [form, edit] of Object.entries(forms)) {
+      const read = scripted(edit);
+      expect(read.agent, form).toBe('Good_Agent');
+      expect(read.agentUser, form).toBe('agent.source@example.com');
+      expect(read.rawAgentUser, form).toBe('agent.source@example.com');
+      expect(read.userLineUnread, form).toBe(false);
+    }
+    const hash = scripted((s) => s.replace(USER_LINE, '    default_agent_user: "agent#1@example.com" # x'));
+    expect(hash.agentUser).toBe('agent#1@example.com');
+    const none = scripted((s) => s.replace(`${USER_LINE}\n`, ''));
+    expect(none).toMatchObject({ agentUser: null, userLineUnread: false });
+    const empty = scripted((s) => s.replace(USER_LINE, '    default_agent_user: ""  # none yet'));
+    expect(empty).toMatchObject({ agentUser: null, userLineUnread: false });
+  });
+
+  it('G15: a user line that is there and cannot be read is reported as not checked, never as passed', () => {
+    const unread = {
+      'single quotes': (s) => s.replace(USER_LINE, "    default_agent_user: 'agent.source@example.com'"),
+      'a quote that does not end': (s) => s.replace(USER_LINE, '    default_agent_user: "agent.source@example.com'),
+      'text behind the quoted user': (s) => s.replace(USER_LINE, `${USER_LINE} and more`),
+      'a byte order mark before config:': (s) => `\uFEFF${s.slice(s.indexOf('config:'))}`,
+    };
+    for (const [form, edit] of Object.entries(unread)) {
+      const read = scripted(edit);
+      expect(read.agentUser, form).toBe(null);
+      expect(read.userLineUnread, form).toBe(true);
+      const model = { ...deltaOf([]), bundles: [read] };
+      const result = check(model, orgWith({ active: [] }));
+      expect(result.problems, form).toEqual([]);
+      expect(named(result.notChecked), form).toEqual(['agent-user AiAuthoringBundle:Good_Agent_1']);
+      expect(result.notChecked[0].message, form).toBe('Not checked: the default_agent_user line of its Agent Script file could not be read.');
+    }
+  });
+
+  it('G15: a version number is digits only', () => {
+    const read = (member) => readAgentDelta({ AiAgentDefinitionVersion: [member] }, [version(member)]).versions[0];
+    expect(read('Good_Agent#12')).toMatchObject({ agent: 'Good_Agent', version: 12 });
+    for (const member of ['Good_Agent#1e3', 'Good_Agent#0x10', 'Good_Agent#1.0', 'Good_Agent# 1', 'Good_Agent#-1', 'Good_Agent#', 'Good_Agent#1 ', 'Good_Agent']) {
+      expect(read(member), member).toMatchObject({ agent: member, version: null });
+    }
+  });
+
+  it('G15: bundles in a manifest below API 68 are reported as not checked, with the reason', () => {
+    const model = deltaOf([bundle('Old_Agent_1', { target: 'Old_Agent.v1', agent: 'Old_Agent', user: 'nobody@example.com' })], { Bot: ['Old_Agent'] });
+    const result = checkAgentRelease({ model, org: null, manifestApiVersion: 67 });
+    expect(result.problems).toEqual([]);
+    expect(result.notChecked).toEqual([
+      {
+        rule: 'manifest-api-version',
+        component: 'AiAuthoringBundle:Old_Agent_1',
+        message: 'Not checked: the manifest is at API version 67.0, and sfdt checks agent bundles from API version 68.0.',
+      },
+    ]);
+  });
+
+  it('G15: a member that is not found in the project is reported as not checked, also when nothing else is left to check', () => {
+    const model = readAgentDelta({ AiAgentDefinition: ['Gone_Agent'], AiAuthoringBundle: ['Gone_Agent_1'] }, []);
+    const result = checkAgentRelease({ model, org: null, manifestApiVersion: 68 });
+    expect(result.problems).toEqual([]);
+    expect(named(result.notChecked)).toEqual(['source AiAgentDefinition:Gone_Agent', 'source AiAuthoringBundle:Gone_Agent_1']);
+    for (const item of result.notChecked) {
+      expect(item.message).toBe("Not checked: sfdt did not find it in the project's package directories (.forceignore can leave it out), so its rules were not checked.");
     }
   });
 });

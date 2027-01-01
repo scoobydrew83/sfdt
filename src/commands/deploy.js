@@ -41,7 +41,7 @@ import {
 } from '../lib/deploy-advisories.js';
 import { runScriptDeployJson } from '../lib/deploy-json.js';
 import { agentFlagsUsageError } from '../lib/agent-release-actions.js';
-import { prepareAgentRelease, finishAgentRelease, AGENT_CHECKS_BLOCKED } from '../lib/agent-release.js';
+import { prepareAgentRelease, finishAgentRelease, agentReleaseSummary, AGENT_CHECKS_BLOCKED } from '../lib/agent-release.js';
 
 /**
  * Run the preflight checks. `org` is the org of this run: the script reads it as
@@ -264,7 +264,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
     // GUARD(test: test/commands/deploy-advisories.test.js::G03: with --json the envelope agrees with the gate): reported outcome must agree with exit status
     const gated = deployOutcome(deployOk, gate);
 
-    const agents = await finishAgentRelease(release, { config, org, options, deployed: gated.ok });
+    const agents = await finishAgentRelease(release, { config, org, options, deployed: gated.ok, gated });
     if (agents?.failure) process.exitCode = process.exitCode || 1;
     const runOk = gated.ok && !agents?.failure;
 
@@ -312,6 +312,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
       ok: runOk,
       salesforceOk: gated.salesforceOk,
       advisoryGate: gated.advisoryGate,
+      ...agentReleaseSummary(agents),
       org,
       ...(await deployJobRecord(config, { read, jobId: run.jobId, org })),
       base,

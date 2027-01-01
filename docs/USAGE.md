@@ -392,7 +392,7 @@ agent users (`User`). Each problem names the component, the rule and a fix:
 | `manifest-api-version`, `org-api-version` | A definition or a version in a manifest, or for an org, below API 68.0 |
 | `definition-needs-version` | A definition of an agent that is not in the org, without one of its versions |
 | `version-needs-definition` | A version of an agent that is not in the org, without its definition |
-| `script-needs-bundle` | A version with `isScriptCompatibleAgent` without the bundle whose `<target>` names it |
+| `script-needs-bundle` | A version with `isScriptCompatibleAgent` of an agent that is not in the org, without the bundle whose `<target>` names it. Salesforce refuses that only for a new agent: when the agent is in the org it is no problem, and a warning when the org does not have that version either, because the version then arrives without its Agent Script source |
 | `bundle-needs-version` | A bundle with a `<target>` whose version is neither in the delta nor in the org |
 | `draft-bundle-with-new-agent` | A bundle without a `<target>` (a draft) together with the definition of an agent that is not in the org |
 | `active-version` | A version that is active in the org |
@@ -402,14 +402,18 @@ agent users (`User`). Each problem names the component, the rule and a fix:
 
 The agent user is compared after the `replacements` of `sfdx-project.json`, which sfdt applies with the
 Salesforce library it ships with. So a replacement that puts the target org's agent user in place
-passes. An `EinsteinServiceAgent` definition without a `botUser` is a warning.
+passes. An `EinsteinServiceAgent` definition without a `botUser` is a warning. In a bundle the user is
+read from the `default_agent_user` line of the `config:` block of its `.agent` file, also with a `#`
+comment behind it or behind `config:`, a comment line inside the block, or a space before the colon. A `default_agent_user` line that sfdt cannot read (single quotes, for example) is listed as
+not checked.
 
 `deployment.smart.agentChecks` in `.sfdt/config.json` sets what a problem does: `block` (the default)
 stops with exit code 1 before anything is deployed or validated, also for `--dry-run`; `warn` lists the
 problems and goes on; `off` skips the checks. A question the org did not answer is listed as not
 checked and does not stop the run; so are the rules that need the org for an agent with a namespace
-prefix, which sfdt does not look up. Two things are left alone: bundles without a definition or a
-version in a manifest below API 68.0, and the deletion of an agent.
+prefix, which sfdt does not look up, a member of the delta that sfdt does not find in the project's
+package directories, and bundles without a definition or a version in a manifest below API 68.0, which
+sfdt does not check. The deletion of an agent is left alone.
 
 ```bash
 sfdt deploy --smart --activate-agents                    # deploy, then activate the highest deployed version
@@ -418,7 +422,8 @@ sfdt deploy --smart --publish-agents --activate-agents   # also publish changed 
 
 `--publish-agents` and `--activate-agents` run after a real deploy that succeeded, and need `--smart`
 (without it sfdt stops with exit code 2 before anything runs). With `--dry-run` sfdt says what it
-would publish and activate.
+would publish and activate. When the [advisory gate](#deploy-advisories) fails a deploy that Salesforce
+completed, nothing is published or activated, and one line says so and that the metadata is in the org.
 
 - `--publish-agents` runs `sf agent publish authoring-bundle --skip-retrieve` for each changed draft
   bundle. A publish creates a new version of the agent, also when nothing changed. A draft is not
@@ -429,13 +434,21 @@ would publish and activate.
   that was deployed, or the version a publish of this run created. sfdt reads that number from the
   org; when the org shows no new version, it does not activate and the run fails.
 - When a publish or an activation fails, the exit code is 1, the message says that the metadata was
-  deployed, and the steps after it are not attempted. sfdt does not run a failed publish again.
+  deployed, and the steps after it are not attempted. sfdt does not run a failed publish again. When
+  `sf agent publish` ends with exit code 0 and an answer sfdt cannot read, the bundle may have been
+  published: the run fails the same way, the status is `unknown`, and the message says to check the
+  agent's versions in the org before running again, since each publish adds a version.
+- After a failed publish or activation `logs/deploy-summary-latest.json` has `ok: false`,
+  `salesforceOk: true` and `agentRelease` (the `failure` and the steps `notAttempted`), `--notify` sends
+  `deploy-failure` with the failure, and the PR comment is headed `completed, agent release failed` and
+  says that the metadata is in the org and what was not published or activated.
 
 With `--json` the outcome carries `agents`: `checks` (`mode`, `blocked`, `problems`, `warnings` and
 `notChecked`, each entry with `rule`, `component`, `message` and for a problem `fix`; `null` with
 `off`), `published` (`bundle`, `agent`, `version`, `status`) and `activated` (`agent`, `version`,
-`status`). A `status` is `planned` (dry run), `published` or `activated`, `skipped`, `failed` or
-`not-attempted`, with a `reason` where there is one. `sfdt retrofit` deploys through the same path, so
+`status`). A `status` is `planned` (dry run), `published` or `activated`, `skipped`, `failed`,
+`unknown` (a publish whose answer could not be read) or `not-attempted`, with a `reason` where there is
+one. `sfdt retrofit` deploys through the same path, so
 the checks run there too. To get an agent out of an org, see `--agent` of [sfdt pull](#sfdt-pull).
 
 A validation (`--dry-run`, or `SFDT_DRY_RUN=true`) runs `sf` with `--json` and reads the job id from its result (`result.id`, or else `data.deployId`, where a failed `sf project deploy validate` puts it), not from the lines `sf` prints. After a validation against production that passed with tests and returned a job id, sfdt prints the job id and the command that deploys that validated job without running its tests again:
@@ -1128,7 +1141,7 @@ sfdt pull --agent My_Agent --org uat               # an agent with its versions
 
 `--metadata <Type[:Name]>` (repeatable) or `--manifest <file>` retrieves exactly that metadata with one `sf project retrieve start`, from the default org or the one named with `--org`. It overwrites the local files, and neither reads nor updates the cache. With one of them, `--json` returns the files that were written; a component the org could not give makes it an error, although `sf` itself exits 0.
 
-`--agent <Name>` retrieves an agent in the same way: its `AiAgentDefinition`, its versions (`AiAgentDefinitionVersion:<Name>#*`) and their committed bundles (`AiAuthoringBundle:<Name>_<number>`), with `--root-type-with-dependencies AiAgentDefinitionVersion`, so that `sf` also brings what the versions depend on. `--agent <Name>#<version>` asks for that one version and the bundle `<Name>_<version>`. It cannot be combined with `--metadata`, `--manifest`, `--dry-run`, `--full` or `--status`.
+`--agent <Name>` retrieves an agent in the same way: its `AiAgentDefinition`, its versions (`AiAgentDefinitionVersion:<Name>#*`) and their committed bundles (`AiAuthoringBundle:<Name>_[0-9]*`: every bundle whose name starts with `<Name>_` and a digit), with `--root-type-with-dependencies AiAgentDefinitionVersion`, so that `sf` also brings what the versions depend on. `--agent <Name>#<version>` asks for that one version and the bundle `<Name>_<version>`. It cannot be combined with `--metadata`, `--manifest`, `--dry-run`, `--full` or `--status`.
 
 Run in a terminal without flags, `sfdt pull` offers a menu. **Preview changes only** runs `sf project retrieve preview --target-org <org>`, which reads source tracking (it has no `--source-dir` flag). **Retrieve the package directories (no cache)** runs `sf project retrieve start --source-dir <each package directory> --target-org <org>`; it was called "Pull with verbose output" and passed a `--verbose` flag that `sf project retrieve start` does not have.
 
@@ -3592,7 +3605,7 @@ Each `--type` renders what the matching command saved in the log directory:
 | Type | Source |
 |---|---|
 | `monitor`, `audit` | `logs/monitor-latest.json`, `logs/audit-latest.json` |
-| `deploy` | `logs/deploy-summary-latest.json`, written by every `sfdt deploy --smart` run that calls `sf project deploy`, when that command has ended (validation or deploy, outcome, whether Salesforce completed it, a failed advisory gate, org, the deploy job id, its org and the advisories read from it, which `sfdt preflight` gates on, delta, test level). A run that has nothing to deploy, or that stops before that call (a git error, an invalid config such as one without `defaultOrg`, or, in a real deploy, a failed preflight step: with `--dry-run` preflight is printed, not run), writes nothing: the file of the earlier run stays |
+| `deploy` | `logs/deploy-summary-latest.json`, written by every `sfdt deploy --smart` run that calls `sf project deploy`, when that command has ended (validation or deploy, outcome, whether Salesforce completed it, a failed advisory gate, a failed agent release, org, the deploy job id, its org and the advisories read from it, which `sfdt preflight` gates on, delta, test level). A run that has nothing to deploy, or that stops before that call (a git error, an invalid config such as one without `defaultOrg`, or, in a real deploy, a failed preflight step: with `--dry-run` preflight is printed, not run), writes nothing: the file of the earlier run stays |
 | `test` | the newest `sf apex run test --json` result under `logs/test-results/` (counts, coverage of the run, failing tests). An `sfdt test` run writes one file. The batch files of a run made by an older sfdt (`batch_<n>_<timestamp>.json`) are still added up; a batch file that cannot be read is named in the comment, and the run is then not reported as passed. With more than one batch only org-wide coverage is shown |
 | `coverage` | `logs/coverage-latest.json`, written by `sfdt coverage` (org-wide against the threshold, the weakest classes) |
 | `quality` | `logs/quality-gate-latest.json`, written by `sfdt quality --gate` |
