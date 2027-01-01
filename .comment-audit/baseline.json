@@ -2,7 +2,7 @@
  "paths": [
   "."
  ],
- "total": 603,
+ "total": 602,
  "files": {
   "extension/features/ai-assistant.ts": 1,
   "extension/features/api-name-generator.ts": 1,
@@ -16,7 +16,6 @@
   "extension/features/setup-tabs.ts": 1,
   "extension/features/trigger-conflicts.ts": 1,
   "extension/lib/context-detector.ts": 1,
-  "extension/lib/hostname.ts": 1,
   "install.sh": 2,
   "packages/flow-core/src/api-name-defaults.ts": 1,
   "packages/flow-core/src/api-name.ts": 1,
