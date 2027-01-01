@@ -5,7 +5,7 @@ import fs from 'fs-extra';
 import { glob } from 'glob';
 import { execa } from './exec.js';
 import { safeParse } from './org-query.js';
-import { assertOwnFile, assertSetName, openFileContainedForWrite, resolveForExternalRead } from './safe-path.js';
+import { assertOwnFile, assertSetName, ensureDirContained, openFileContainedForWrite, resolveForExternalRead } from './safe-path.js';
 
 /**
  * Data set import/export runner.
@@ -89,7 +89,10 @@ export async function listDataSets(config) {
 }
 
 /** Export a data set's records from an org into its data directory. */
-export async function exportDataSet(config, setName, orgAlias) {
+export async function exportDataSet(config, setName, orgAlias, options = {}) {
+  const setDir = dataSetDir(config, setName);
+  const [hasBulk, hasTree] = await Promise.all(['bulk.json', 'queries.json'].map((file) => fs.pathExists(path.join(setDir, file))));
+  if (hasBulk && !hasTree) return bulkExportDataSet(config, setName, orgAlias, options);
   const queries = await readQueries(config, setName);
   const outDir = path.join(dataSetDir(config, setName), 'data');
   assertOwnFile(path.join(outDir, 'entry'));
@@ -689,7 +692,12 @@ export function resolveBulkOperation(op, setDir, setName, index) {
   if (typeof fieldMap !== 'object' || Array.isArray(fieldMap)) {
     throw new Error(`${where}: "fieldMap" must be an object of { csvColumn: FieldApiName }.`);
   }
-  return { sobject, operation, externalId: op?.externalId ?? null, file: op.file, filePath, fieldMap };
+  const hasQuery = op?.query !== undefined && op?.query !== null;
+  if (hasQuery && (typeof op.query !== 'string' || !/^\s*select\s/i.test(op.query) || CONTROL_CHAR.test(op.query))) {
+    throw new Error(`${where}: "query" must be a SOQL SELECT, the one \`sfdt data export\` writes to "file".`);
+  }
+  const query = hasQuery ? op.query.trim() : null;
+  return { sobject, operation, externalId: op?.externalId ?? null, file: op.file, filePath, fieldMap, query };
 }
 
 /**
@@ -729,6 +737,101 @@ export async function readDataSetSpec(config, setName) {
   );
 }
 
+export function buildBulkExportArgs(query, orgAlias, outputFile, waitMinutes) {
+  return [
+    'data', 'export', 'bulk',
+    '--query', query,
+    '--output-file', outputFile,
+    '--result-format', 'csv',
+    '--wait', String(waitMinutes),
+    '--target-org', orgAlias,
+    '--json',
+  ];
+}
+
+async function withBulkExportTargets(setDir, op, run) {
+  const label = `"file" of the ${op.sobject} operation (${op.file})`;
+  assertOwnFile(op.filePath);
+  await ensureDirContained(setDir, path.dirname(op.filePath), { label });
+  const dest = path.join(await fs.realpath(path.dirname(op.filePath)), path.basename(op.filePath));
+  const partial = `${dest}.partial`;
+  for (const file of [dest, partial]) {
+    const stat = await fs.lstat(file).catch(() => null);
+    if (stat?.isSymbolicLink()) throw new Error(`Invalid ${label}: symlinks are not allowed`);
+    if (stat && !stat.isFile()) throw new Error(`Invalid ${label}: ${file} is not a file`);
+  }
+  await fs.remove(partial);
+  try {
+    return await run({ dest, partial });
+  } finally {
+    await fs.remove(partial).catch(() => {});
+  }
+}
+
+const WAIT_ENDED = /Polling timed out after \d+ms\. Job Id = ([A-Za-z0-9]{15,18})\b/;
+
+async function bulkExportOperation(op, setDir, orgAlias, waitMinutes) {
+  const entry = { sobject: op.sobject, file: op.file };
+  const unfinished = (jobId, advice) => ({
+    ...entry,
+    status: 'error',
+    jobId,
+    error: `The export did not finish within ${waitMinutes} minute(s): job ${jobId} was still running, and ${op.file} was not written. ${advice}`,
+  });
+  try {
+    return await withBulkExportTargets(setDir, op, async ({ dest, partial }) => {
+      const out = await execa('sf', buildBulkExportArgs(op.query, orgAlias, partial, waitMinutes));
+      const result = safeParse(out.stdout)?.result;
+      const records = count(result?.totalSize);
+      if (records === null && typeof result?.jobId === 'string' && result.jobId) {
+        // GUARD(test: test/lib/data-export-bulk.test.js::U127: an export that sf queued instead of waiting for is an error that names the job, and the earlier file stays as it was): sf exits 0 with only a job id when it does not wait
+        return unfinished(
+          result.jobId,
+          `Run the export again with a longer --wait, or get the records of this job with \`sf data export resume --job-id ${result.jobId}\`, which writes them to ${op.file}.partial.`,
+        );
+      }
+      if (records === null) {
+        return { ...entry, status: 'error', error: `sf data export bulk did not report how many records it wrote; ${op.file} was not written.` };
+      }
+      const written = await fs.lstat(partial).catch(() => null);
+      if (!written?.isFile()) {
+        return { ...entry, status: 'error', error: `sf data export bulk reported ${records} record(s) and wrote no file; ${op.file} was not written.` };
+      }
+      await fs.rename(partial, dest);
+      return { ...entry, status: 'ok', records, outputFile: op.filePath };
+    });
+  } catch (err) {
+    const sfErr = safeParse(err?.stdout) ?? safeParse(err?.stderr);
+    const waitEnded = WAIT_ENDED.exec(sfErr?.message ?? '');
+    // GUARD(test: test/lib/data-export-bulk.test.js::U127: an export whose wait ends before the job does is an error that names the job, and the earlier file stays as it was): sf keeps no record of a job it waited for, so resume cannot fetch it
+    if (waitEnded) return unfinished(waitEnded[1], 'Run the export again with a longer --wait.');
+    return { ...entry, status: 'error', error: oneLine(sfErr?.message ?? err.message) };
+  }
+}
+
+async function bulkExportDataSet(config, setName, orgAlias, options = {}) {
+  const spec = await readDataSetSpec(config, setName);
+  if (!spec.operations.some((op) => op.query)) {
+    throw new Error(
+      `Data set "${setName}" has no "query" in bulk.json, so there is nothing to export. ` +
+      'Add the SOQL to an operation, for example { "sobject": "Account", "file": "accounts.csv", "query": "SELECT Name FROM Account" }.',
+    );
+  }
+  if (String(orgAlias).startsWith('-')) throw new Error(`The org alias must not start with "-" (got "${orgAlias}").`);
+  // GUARD(test: test/lib/data-export-bulk.test.js::U127: waits data.bulk.waitMinutes, an explicit wait wins, and a wait of 0 becomes the default): without a wait sf returns a job id and writes no file
+  const minutes = (value) => (Number.isInteger(value) && value > 0 ? value : null);
+  const waitMinutes = minutes(options.waitMinutes) ?? minutes(config.data?.bulk?.waitMinutes) ?? BULK_DEFAULT_WAIT_MINUTES;
+  const operations = [];
+  for (const op of spec.operations) {
+    operations.push(
+      op.query
+        ? await bulkExportOperation(op, spec.setDir, orgAlias, waitMinutes)
+        : { sobject: op.sobject, file: op.file, status: 'skipped', reason: 'no "query" in bulk.json for this operation' },
+    );
+  }
+  return { set: setName, org: orgAlias, kind: 'bulk', waitMinutes, operations, errorCount: operations.filter((o) => o.status === 'error').length };
+}
+
 /** Build argv for `sf data import bulk` (insert). */
 export function buildImportBulkArgs(op, orgAlias, filePath, options = {}) {
   const args = [
@@ -738,7 +841,7 @@ export function buildImportBulkArgs(op, orgAlias, filePath, options = {}) {
     '--target-org', orgAlias,
     '--json',
   ];
-  // No --async flag exists (plugin-data 5.1.32): leaving out --wait is how sf queues a job.
+  // GUARD(test: test/lib/data-load-async.test.js::U126: the argv builders omit --wait instead of passing --async): sf has no --async flag (plugin-data 5.1.32), leaving out --wait is how it queues a job
   if (!options.async) args.push('--wait', String(options.waitMinutes ?? BULK_DEFAULT_WAIT_MINUTES));
   if (options.lineEnding) args.push('--line-ending', options.lineEnding);
   return args;
@@ -754,7 +857,7 @@ export function buildUpsertBulkArgs(op, orgAlias, filePath, options = {}) {
     '--target-org', orgAlias,
     '--json',
   ];
-  // No --async flag exists (plugin-data 5.1.32): leaving out --wait is how sf queues a job.
+  // GUARD(test: test/lib/data-load-async.test.js::U126: the argv builders omit --wait instead of passing --async): sf has no --async flag (plugin-data 5.1.32), leaving out --wait is how it queues a job
   if (!options.async) args.push('--wait', String(options.waitMinutes ?? BULK_DEFAULT_WAIT_MINUTES));
   if (options.lineEnding) args.push('--line-ending', options.lineEnding);
   return args;

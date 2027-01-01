@@ -36,6 +36,15 @@ Tests derive most other variants from these files (one status changed).
 When an org is available, replace a built file with a captured, scrubbed run and move it to the
 first table.
 
+`data-export-bulk-wait-ended.json` is built the same way, because no export of the scratch org
+took longer than the shortest wait (one minute): what `sf data export bulk --wait 1 --json` prints
+when the wait ends before the job does. With a wait, `lib/commands/data/export/bulk.js` of
+`@salesforce/plugin-data` 5.1.32 polls through `QueryJobV2.poll()` of `@jsforce/jsforce-node`
+3.13.4 (`lib/api/bulk2.js`), which throws `JobPollingTimeoutError` with the message
+`Polling timed out after <ms>ms. Job Id = <id>`; nothing was written by then, and no entry for
+`sf data export resume` is saved (that happens only without a wait). The other keys are those of
+the captured `data-export-bulk-bad-query.json` without `data`. sfdt reads `message` only.
+
 ## Other files
 
 - `apex-run-test.json`: the `sf apex run test --json` result shape of the
@@ -353,3 +362,57 @@ CLI version changes or an org check runs.
   The error envelope is on stdout, exit code 2.
 - `command-flags.json` also lists `data:query` (captured with
   `sf commands --json`), the command that asks the org.
+- `apex-trace-*.json`: `sf apex trace create`, `list` and `delete` with `--json`, captured from a
+  Developer Edition scratch org at API 68.0 with the installed CLI, then scrubbed (ids and the user's
+  name are placeholders). `apex-trace-create.json` is a `USER_DEBUG` flag for a user;
+  `apex-trace-create-already-traced.json` the same call repeated while the first flag was active;
+  `apex-trace-list.json` two active flags of one user and one
+  expired flag, in the CLI's own order; `apex-trace-list-class-tracing.json` the list after a
+  `CLASS_TRACING` flag was written for a class through the Tooling API; `apex-trace-delete-gone.json`
+  the delete of a flag that no longer exists.
+- `command-ended-by-signal.stderr.txt`: what a command of the installed CLI prints on stderr when it
+  gets `SIGINT`, `SIGTERM` or `SIGHUP`. It prints nothing on stdout and ends by itself with exit code 1,
+  so no signal is reported for it; `SIGQUIT` ends it as a signal. Captured without an org and without
+  running `sf`: a stand-in command (`Sleep`, which only waits) built on the `SfCommand` class of the
+  bundled `@salesforce/sf-plugins-core` 13.0.9, whose `_run` answers these signals with `this.exit(130)`,
+  was sent the signal. The install path is a placeholder. Not captured from `sf apex trace create`
+  itself, which needs an org.
+- `../sf-2.152.14/apex-trace-create.stderr.txt`: what Salesforce CLI 2.152.14, which has no
+  `sf apex trace`, printed on stderr for `sf apex trace create --json`. It printed nothing on stdout
+  and ended with exit code 127.
+- `apex-run-debug-level-detail.json`, `apex-run-category-level.json` and
+  `apex-run-category-level-invalid.json`: `sf apex run --file <file> --json` with `--debug-level DETAIL`,
+  with `--category-level Apex_code=FINEST --category-level Db=NONE`, and with a category the CLI does
+  not know, captured from a Developer Edition scratch org at API 68.0 while the user had no active
+  trace flag, then scrubbed (user id and username are placeholders).
+- `data-query-apexlog.json`: `sf data query --query "SELECT Id, LogUserId, Operation, Request, Status,
+  LogLength, DurationMilliseconds, StartTime FROM ApexLog …" --json` from the same scratch org after
+  three test runs, then scrubbed (log ids and the user id are placeholders).
+- `apex-get-log.json`: `sf apex get log --log-id <id> --json` for one of those logs, written while
+  the user had a `USER_DEBUG` trace flag with the `SFDT_Trace` debug level (Apex profiling at INFO);
+  it holds the `LIMIT_USAGE_FOR_NS` block that `sfdt apex capture` reads. Scrubbed (user id, username
+  and class id are placeholders).
+- `api-request-rest-services-data.json`: `sf api request rest /services/data --json` from the same
+  org, cut down to the two response headers kept here and the last entry of the body. `sfdt apex
+  capture` reads the org's clock from `result.headers.date`.
+- `package-installed-list.json`, `package-installed-list-empty.json` and
+  `data-query-installed-packages-tooling.json`: `sf package installed list --json` from a scratch org
+  with two installed packages (one without a namespace) and from an org with none, and the Tooling
+  query sfdt sent until now (`installedPackagesQuery()` of `@sfdt/flow-core`) from the first org, so
+  that the rows of both can be compared. Scrubbed: ids are placeholders, the same package has the
+  same placeholder in both files. In the Tooling file the fields `SubscriberPackageId` and
+  `SubscriberPackageVersionId` and the order of the two records were set by hand after a second run
+  of that exact query against the org: the ids are those of the record URLs beside them, and the
+  package without a namespace came first.
+- `package-installed-list-no-org.json`: the same command with a `--target-org` alias that has no
+  authorization (no org was contacted), scrubbed like `data-query-no-org.json`. Exit code 2, the
+  envelope on stdout.
+- `data-export-bulk-records.json`, `data-export-bulk.csv`, `data-export-bulk-no-wait.json` and
+  `data-export-bulk-bad-query.json`: `sf data export bulk --query <soql> --output-file <file>
+  --result-format csv --json` from the same scratch org. With `--wait 10`: `{ totalSize, filePath }`
+  and the CSV (cut down to its first record, the id a placeholder). Without `--wait`: exit code 0,
+  `{ jobId, filePath }` and no file; `--wait 0` gave the same, and a later
+  `sf data export resume --job-id <id>` wrote the file to that `filePath`. With a field that does
+  not exist: exit code 1 and an error envelope on stdout. Also seen and not kept as a file: a query
+  that matches nothing gives `{ totalSize: 0, filePath }` (as in `data-export-bulk-empty.json`) and
+  a file that holds the header line only.

@@ -1,0 +1,18 @@
+{
+  "status": 0,
+  "result": {
+    "statusCode": 200,
+    "headers": {
+      "date": "Thu, 31 Dec 2026 16:14:50 GMT",
+      "content-type": "application/json;charset=UTF-8"
+    },
+    "body": [
+      {
+        "label": "Latest Release",
+        "url": "/services/data/latest",
+        "version": "68.0"
+      }
+    ]
+  },
+  "warnings": []
+}

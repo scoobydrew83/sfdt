@@ -1,0 +1,15 @@
+{
+  "name": "INVALID_CROSS_REFERENCE_KEY",
+  "message": "invalid cross reference id",
+  "exitCode": 1,
+  "context": "DeleteTrace",
+  "data": {
+    "message": "invalid cross reference id",
+    "errorCode": "INVALID_CROSS_REFERENCE_KEY",
+    "fields": []
+  },
+  "warnings": [],
+  "code": "1",
+  "status": 1,
+  "commandName": "DeleteTrace"
+}

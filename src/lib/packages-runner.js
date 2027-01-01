@@ -3,19 +3,18 @@ import fs from 'fs-extra';
 import {
   analyzePackages,
   comparePackageSets,
-  installedPackagesQuery,
   toInstalledRow,
   parseVersion,
 } from '@sfdt/flow-core';
-import { query } from './org-query.js';
+import { execa } from './exec.js';
+import { safeParse } from './org-query.js';
 import { assertOwnFile } from './safe-path.js';
 
 /**
  * `sfdt packages` — installed package inventory, CLI side.
  *
  * The version model, the update adjudication and the drift comparator are all
- * `@sfdt/flow-core`'s. This file supplies the Tooling transport and owns
- * `.sfdt/packages.json`.
+ * `@sfdt/flow-core`'s. This file owns `.sfdt/packages.json`.
  *
  * ---------------------------------------------------------------------------
  * Why the annotations live in the repo
@@ -178,11 +177,50 @@ export async function writePackageNote(config, key, patch, { now } = {}) {
   return { file, key, note: existing };
 }
 
-/** `PackageQueries` over `sf data query --use-tooling-api`. Refusals throw. */
-export function toolingQueriesFor(orgAlias) {
+function asToolingRecord(row) {
+  const version = parseVersion(row?.SubscriberPackageVersionNumber);
   return {
-    toolingQuery: async (soql) => ({ records: await query(orgAlias, soql, { tooling: true }) }),
+    Id: row?.Id,
+    SubscriberPackageId: row?.SubscriberPackageId,
+    SubscriberPackage: { Name: row?.SubscriberPackageName, NamespacePrefix: row?.SubscriberPackageNamespace },
+    SubscriberPackageVersionId: row?.SubscriberPackageVersionId,
+    SubscriberPackageVersion: {
+      Name: row?.SubscriberPackageVersionName,
+      MajorVersion: version?.major,
+      MinorVersion: version?.minor,
+      PatchVersion: version?.patch,
+      BuildNumber: version?.build,
+    },
   };
+}
+
+function byNamespace(a, b) {
+  const [x, y] = [a.SubscriberPackage.NamespacePrefix, b.SubscriberPackage.NamespacePrefix].map((ns) => (typeof ns === 'string' && ns ? ns.toLowerCase() : null));
+  if (x === y) return 0;
+  if (x === null) return -1;
+  if (y === null) return 1;
+  return x < y ? -1 : 1;
+}
+
+async function installedRecords(orgAlias) {
+  if (!orgAlias) {
+    throw new Error('No org specified — pass --org <alias> or set defaultOrg in .sfdt/config.json');
+  }
+  if (String(orgAlias).startsWith('-')) {
+    throw new Error(`The org alias must not start with "-" (got "${orgAlias}").`);
+  }
+  let out;
+  try {
+    out = await execa('sf', ['package', 'installed', 'list', '--target-org', String(orgAlias), '--json']);
+  } catch (err) {
+    const fromOut = safeParse(err.stdout);
+    const parsed = fromOut?.message ? fromOut : safeParse(err.stderr);
+    if (!parsed?.message) throw err;
+    throw Object.assign(new Error(parsed.message), { stderr: err.stderr });
+  }
+  const rows = safeParse(out.stdout)?.result;
+  if (!Array.isArray(rows)) throw new Error('sf package installed list printed no readable result.');
+  return rows.map(asToolingRecord).sort(byNamespace);
 }
 
 /**
@@ -192,13 +230,13 @@ export function toolingQueriesFor(orgAlias) {
  */
 export async function listPackages(config, orgAlias) {
   const store = await readPackageNotes(config);
-  return analyzePackages(toolingQueriesFor(orgAlias), { org: orgAlias, notes: store.packages });
+  const installed = { toolingQuery: async () => ({ records: await installedRecords(orgAlias) }) };
+  return analyzePackages(installed, { org: orgAlias, notes: store.packages });
 }
 
 /** Raw installed rows for one org — the input to a cross-org comparison. */
-async function installedRows(orgAlias) {
-  const records = await query(orgAlias, installedPackagesQuery(), { tooling: true });
-  return records.map(toInstalledRow);
+export async function installedRows(orgAlias) {
+  return (await installedRecords(orgAlias)).map(toInstalledRow);
 }
 
 /**

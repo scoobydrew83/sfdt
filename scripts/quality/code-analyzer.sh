@@ -131,44 +131,151 @@ if [[ -n "${SFDT_ANALYZER_OUTPUT_FILE:-}" ]]; then
     _EXTRA_OUT=(--output-file "$SFDT_ANALYZER_OUTPUT_FILE")
 fi
 
+WORK_ROOT="${SFDT_PROJECT_ROOT:-$PWD}"
+SCAN_STATE="skipped"
+RESULT_LINE=""
+
+skipped_scan() {
+    jq -nc --arg reason "$1" --arg detail "${2:-$1}" '{status: "skipped", reason: $reason, result: [], _sfdt_unavailable: $detail}'
+}
+
+in_work_root() {
+    # GUARD(test: test/lib/code-analyzer-script.test.js::U091: a target that is a full path, also one with a drive letter, reaches sf as it is): sfdt hands over full paths, which on Windows start with a drive letter
+    case "$1" in
+        /*|[A-Za-z]:[\\/]*) printf '%s' "$1" ;;
+        *) printf '%s' "$WORK_ROOT/$1" ;;
+    esac
+}
+
+_TARGETS=()
+add_target() {
+    local full
+    full=$(in_work_root "$1")
+    # GUARD(test: test/lib/code-analyzer-script.test.js::U091: a comma in a package directory name is escaped, because sf splits --target at commas): sf would scan other paths and miss this one
+    _TARGETS+=(--target "${full//,/\\,}")
+}
+
+if [[ -n "${SFDT_ANALYZER_TARGETS:-}" ]]; then
+    while IFS= read -r _target; do
+        [[ -n "$_target" ]] && add_target "$_target"
+    done <<< "$SFDT_ANALYZER_TARGETS"
+else
+    while IFS= read -r _package_dir; do
+        [[ -z "$_package_dir" ]] && continue
+        if [[ -d "$(in_work_root "$_package_dir")" ]]; then
+            add_target "$_package_dir"
+        else
+            log_warning "Package directory $_package_dir was not found, so it is not scanned."
+        fi
+    done <<< "${SFDT_SOURCE_DIRS:-}"
+    if [[ -z "${_TARGETS[*]-}" ]]; then
+        add_target "$SOURCE_PATH"
+    fi
+fi
+
+_SELECTORS=()
+_BAD_SELECTOR=""
+while IFS= read -r _selector; do
+    [[ -z "$_selector" ]] && continue
+    # GUARD(test: test/lib/code-analyzer-script.test.js::U091: a rule selector that starts with a dash is refused and sf is not run): sf would read the value as a flag
+    if [[ "$_selector" == -* ]]; then
+        _BAD_SELECTOR="$_selector"
+    fi
+    _SELECTORS+=(--rule-selector "$_selector")
+done <<< "${SFDT_ANALYZER_RULE_SELECTOR:-}"
+
+SEVERITY_THRESHOLD=""
+case "${SFDT_ANALYZER_SEVERITY_THRESHOLD:-}" in
+    1|2|3|4|5) SEVERITY_THRESHOLD="$SFDT_ANALYZER_SEVERITY_THRESHOLD" ;;
+esac
+_THRESHOLD=()
+if [[ -n "$SEVERITY_THRESHOLD" ]]; then
+    _THRESHOLD=(--severity-threshold "$SEVERITY_THRESHOLD")
+fi
+
 # GUARD(test: test/lib/shell-script-guards.test.js::does not start Code Analyzer when its config is refused): the config of the repository can run its code
-if [[ -n "${SFDT_ANALYZER_REFUSED:-}" ]]; then
+if [[ -n "${SFDT_ANALYZER_REFUSED:-}" && -z "${SFDT_ANALYZER_CONFIG_FILE:-}" ]]; then
     log_warning "Salesforce Code Analyzer NOT run: $SFDT_ANALYZER_REFUSED"
-    jq -nc --arg reason "$SFDT_ANALYZER_REFUSED" '{status: "skipped", reason: $reason, result: [], _sfdt_unavailable: $reason}'
+    RESULT_LINE=$(skipped_scan "$SFDT_ANALYZER_REFUSED")
+elif [[ -n "$_BAD_SELECTOR" ]]; then
+    log_warning "Salesforce Code Analyzer NOT run: the rule selector \"$_BAD_SELECTOR\" starts with a dash, so sf would read it as a flag."
+    RESULT_LINE=$(skipped_scan "the rule selector \"$_BAD_SELECTOR\" starts with a dash, so sf would read it as a flag")
 elif command -v sf &>/dev/null && sf code-analyzer --help &>/dev/null; then
-    log_info "Running Salesforce Code Analyzer v5 (sf code-analyzer run)..."
     # GUARD(test: test/lib/shell-script-guards.test.js::runs Code Analyzer with the bash of macOS and names the files as it needs): the mktemp of macOS adds letters after the extension, and Code Analyzer reads the format from it
     _ANALYZER_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sfdt-analyzer-XXXXXX")
     _ANALYZER_TMP="$_ANALYZER_DIR/results.json"
     _CONFIG=()
     _CONFIG_READY=true
+    # GUARD(test: test/lib/code-analyzer-script.test.js::U091: a config file that could run code from the repository is refused by the script itself, and sf is not run): a config file named for one run can run code as code-analyzer.yml can
     node --input-type=module -e \
-        "import { pathToFileURL } from 'url'; const m = await import(pathToFileURL(process.argv[1]).href); process.stdout.write(m.analyzerConfigText(process.argv[2]));" \
-        "$SCRIPT_DIR/../../src/lib/code-analyzer-config.js" "${SFDT_PROJECT_ROOT:-$PWD}" > "$_ANALYZER_DIR/code-analyzer.json" || _CONFIG_READY=false
+        "import { pathToFileURL } from 'url'; const m = await import(pathToFileURL(process.argv[1]).href); const [root, file] = process.argv.slice(2); const refused = file ? m.refusedAnalyzerConfig(root, file) : null; if (refused) { process.stderr.write(refused); process.exit(3); } process.stdout.write(m.analyzerConfigText(root, file));" \
+        "$SCRIPT_DIR/../../src/lib/code-analyzer-config.js" "$WORK_ROOT" "${SFDT_ANALYZER_CONFIG_FILE:-}" > "$_ANALYZER_DIR/code-analyzer.json" 2> "$_ANALYZER_DIR/config-error.txt" || _CONFIG_READY=false
     if [[ -s "$_ANALYZER_DIR/code-analyzer.json" ]]; then
         _CONFIG=(--config-file "$_ANALYZER_DIR/code-analyzer.json")
+    elif [[ -n "${SFDT_ANALYZER_CONFIG_FILE:-}" ]]; then
+        _CONFIG=(--config-file "$(in_work_root "$SFDT_ANALYZER_CONFIG_FILE")")
     fi
-    # GUARD(test: test/lib/quality-analyzer-output.test.js::U087: the dashboard parser reads the script output as FAIL with the violations): the dashboard and sfdt quality read the result as one line
-    if [[ "$_CONFIG_READY" == "true" ]] && sf code-analyzer run \
-        --workspace "$FORCE_APP_DIR" \
-        ${_INCLUDE_FIXES[@]+"${_INCLUDE_FIXES[@]}"} \
-        ${_EXTRA_OUT[@]+"${_EXTRA_OUT[@]}"} \
-        ${_CONFIG[@]+"${_CONFIG[@]}"} \
-        --output-file "$_ANALYZER_TMP" &>/dev/null && [[ -s "$_ANALYZER_TMP" ]]; then
-        if ! jq -c . "$_ANALYZER_TMP" 2>/dev/null; then
-            printf '{"status":"skipped","reason":"sf code-analyzer run wrote no readable JSON","result":[],"_sfdt_unavailable":"sf code-analyzer run wrote no readable JSON — no violation data available for this run"}\n'
+    if [[ "$_CONFIG_READY" != "true" ]]; then
+        _CONFIG_REASON="sf code-analyzer run failed"
+        if [[ -n "${SFDT_ANALYZER_CONFIG_FILE:-}" && -s "$_ANALYZER_DIR/config-error.txt" ]]; then
+            _CONFIG_REASON=$(head -c 600 "$_ANALYZER_DIR/config-error.txt")
+            log_warning "Salesforce Code Analyzer NOT run: $_CONFIG_REASON"
         fi
+        RESULT_LINE=$(skipped_scan "$_CONFIG_REASON" "$_CONFIG_REASON — no violation data available for this run")
     else
-        printf '{"status":"skipped","reason":"sf code-analyzer run failed","result":[],"_sfdt_unavailable":"sf code-analyzer run failed — no violation data available for this run"}\n'
+        log_info "Running Salesforce Code Analyzer v5 (sf code-analyzer run)..."
+        # GUARD(test: test/lib/code-analyzer-script.test.js::U088: a run that exits non-zero and wrote its results is a scan with violations, not a skipped scan): with a severity threshold that is met sf exits non-zero and still writes the results
+        sf code-analyzer run \
+            --workspace "$WORK_ROOT" \
+            ${_TARGETS[@]+"${_TARGETS[@]}"} \
+            ${_SELECTORS[@]+"${_SELECTORS[@]}"} \
+            ${_THRESHOLD[@]+"${_THRESHOLD[@]}"} \
+            ${_INCLUDE_FIXES[@]+"${_INCLUDE_FIXES[@]}"} \
+            ${_EXTRA_OUT[@]+"${_EXTRA_OUT[@]}"} \
+            ${_CONFIG[@]+"${_CONFIG[@]}"} \
+            --output-file "$_ANALYZER_TMP" &>/dev/null || true
+        if [[ ! -s "$_ANALYZER_TMP" ]]; then
+            RESULT_LINE=$(skipped_scan "sf code-analyzer run failed" "sf code-analyzer run failed — no violation data available for this run")
+        elif ! jq -e 'type == "object"' "$_ANALYZER_TMP" &>/dev/null; then
+            RESULT_LINE=$(skipped_scan "sf code-analyzer run wrote no readable JSON" "sf code-analyzer run wrote no readable JSON — no violation data available for this run")
+        # GUARD(test: test/lib/code-analyzer-script.test.js::U091: a selector that matches no rule is skipped, never clean): a run in which no engine ran exits 0 with no violations
+        elif jq -e '(.versions | type) == "object" and ([.versions | keys[] | select(. != "code-analyzer")] | length) == 0 and ((.violations // []) | length) == 0' "$_ANALYZER_TMP" &>/dev/null; then
+            _NO_ENGINE="no engine ran"
+            if [[ -n "${_SELECTORS[*]-}" ]]; then
+                _NO_ENGINE="no engine ran: the rule selector matches no rule ($(printf '%s' "$SFDT_ANALYZER_RULE_SELECTOR" | tr '\n' ' '))"
+            fi
+            log_warning "Salesforce Code Analyzer scanned nothing: $_NO_ENGINE"
+            RESULT_LINE=$(skipped_scan "$_NO_ENGINE")
+        else
+            # GUARD(test: test/lib/quality-analyzer-output.test.js::U087: the dashboard parser reads the script output as FAIL with the violations): the dashboard and sfdt quality read the result as one line
+            RESULT_LINE=$(jq -c . "$_ANALYZER_TMP")
+            SCAN_STATE="ran"
+        fi
     fi
     rm -rf "$_ANALYZER_DIR"
 else
     log_warning "Salesforce Code Analyzer not available — static violation analysis SKIPPED (not run)."
     log_warning "It auto-installs with a modern sf CLI, or run:  sf plugins install code-analyzer"
-    printf '{"status":"skipped","reason":"sf code-analyzer not installed","result":[],"_sfdt_unavailable":"sf code-analyzer not available. It auto-installs with a modern sf CLI, or run: sf plugins install code-analyzer"}\n'
+    RESULT_LINE=$(skipped_scan "sf code-analyzer not installed" "sf code-analyzer not available. It auto-installs with a modern sf CLI, or run: sf plugins install code-analyzer")
 fi
 
-if [ "${CONFIG_ISSUES:-0}" -gt 0 ] || [ "${CLASSES_WITHOUT_TESTS:-0}" -gt 10 ]; then
+printf '%s\n' "$RESULT_LINE"
+
+THRESHOLD_FAILED=0
+if [[ -n "$SEVERITY_THRESHOLD" ]]; then
+    if [[ "$SCAN_STATE" != "ran" ]]; then
+        log_error "A severity threshold ($SEVERITY_THRESHOLD) is set and the scan did not run: failing."
+        THRESHOLD_FAILED=1
+    else
+        _AT_THRESHOLD=$(printf '%s' "$RESULT_LINE" | jq --argjson max "$SEVERITY_THRESHOLD" '[.violations[]? | select((.severity // 3) <= $max)] | length')
+        if [[ "${_AT_THRESHOLD:-0}" -gt 0 ]]; then
+            log_error "$_AT_THRESHOLD violation(s) at severity $SEVERITY_THRESHOLD or worse: failing."
+            THRESHOLD_FAILED=1
+        fi
+    fi
+fi
+
+if [ "${CONFIG_ISSUES:-0}" -gt 0 ] || [ "${CLASSES_WITHOUT_TESTS:-0}" -gt 10 ] || [ "$THRESHOLD_FAILED" -gt 0 ]; then
     exit 1
 else
     exit 0

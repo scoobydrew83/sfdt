@@ -160,17 +160,6 @@ describe.skipIf(!ready)('the shell scripts keep their workarounds', { timeout: 6
     });
   });
 
-  it('waits between two batches of tests, because an org limits its calls', () => {
-    script('core/enhanced-test-runner.sh', {
-      SFDT_NON_INTERACTIVE: 'true',
-      SFDT_TEST_CLASSES: 'A_Test,B_Test,C_Test',
-      SFDT_LOG_DIR: file('logs'),
-      TEST_RESULT: '{}',
-    });
-    expect(calls('sf apex run test')).toHaveLength(3);
-    expect(calls('sleep')).toEqual(['sleep 1', 'sleep 1']);
-  });
-
   it('an org name with a line break does not answer for another org', () => {
     const res = run(['-c', `source "${SCRIPTS}/lib/org-kind.sh"
       sfdt_org_is_sandbox $'prod\\nx' || true

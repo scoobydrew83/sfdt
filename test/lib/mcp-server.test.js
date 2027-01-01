@@ -607,6 +607,41 @@ describe('SfdtMcpServer', () => {
       expect(result.content[0].text).toContain('quality');
     });
 
+    it('U091: sfdt_quality hands ruleSelector and severityThreshold to the CLI', async () => {
+      execa.mockClear();
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'done', stderr: '' });
+
+      await callTool('sfdt_quality', { ruleSelector: ['pmd:Security', 'sfge'], severityThreshold: 2 });
+
+      const argv = execa.mock.calls[0][1];
+      expect(argv.slice(argv.indexOf('quality'))).toEqual(['quality', '--rule-selector', 'pmd:Security', '--rule-selector', 'sfge', '--severity-threshold', '2']);
+    });
+
+    it('U091: sfdt_quality refuses a rule selector that starts with a dash and runs nothing', async () => {
+      execa.mockClear();
+
+      const result = await callTool('sfdt_quality', { ruleSelector: ['--org=prod'] });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('must not begin with "-"');
+      expect(execa).not.toHaveBeenCalled();
+    });
+
+    it('U088: sfdt_quality is an error when the threshold failed the run', async () => {
+      execa.mockClear();
+      execa.mockResolvedValueOnce({ exitCode: 1, stdout: 'Quality check failed: 2 violation(s) at severity 2 (High) or worse.', stderr: '' });
+
+      const result = await callTool('sfdt_quality', { severityThreshold: 2 });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Quality check failed');
+    });
+
+    it('U088: the schema of sfdt_quality says that severityThreshold 0 turns the threshold of the config off', () => {
+      const text = TOOLS.find((t) => t.name === 'sfdt_quality').inputSchema.properties.severityThreshold.description;
+      expect(text).toContain('0 turns the threshold of the config off for this run.');
+    });
+
     it('V08: sfdt_quality refuses the removed generateStubs input, names the replacement and runs nothing', async () => {
       execa.mockClear();
 

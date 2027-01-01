@@ -13,10 +13,7 @@ import { getOrgUsername } from './org-session.js';
  * Native clean-room implementation (inspired by sf-pi's SF Apex extension, no
  * code shared): everything shells out to the Salesforce CLI —
  *   - debug logs / Anonymous Apex via `sf apex list log` / `sf apex get log` /
- *     `sf apex run` (same execa + stdout-JSON conventions as data-runner.js);
- *   - trace flags via the Tooling API (`org-query` for reads,
- *     `sf data create|delete record --use-tooling-api` for writes) because the
- *     sf CLI has no first-class trace-flag command.
+ *     `sf apex run` (same execa + stdout-JSON conventions as data-runner.js).
  *
  * Arg-building and the watch loop are pure/injectable so they can be
  * unit-tested without a live org.
@@ -139,8 +136,91 @@ export async function ensureDebugLevel(orgAlias, developerName = DEFAULT_DEBUG_L
   return { id, created: true };
 }
 
+function flagValue(value, what) {
+  const text = String(value ?? '');
+  if (text === '' || text.startsWith('-')) throw new Error(`${what} must not be empty and must not start with "-" (got "${text}").`);
+  return text;
+}
+
+const isMissingCommand = (err) => err?.exitCode === 127 && /is not a sf command/i.test(String(err?.stderr ?? ''));
+
+// GUARD(test: test/lib/apex-runner.test.js::G21: a create that the Salesforce CLI ended by itself after a signal, with exit code 1 and EEXIT: 130 on stderr, counts as ended by a signal): the Salesforce CLI answers SIGINT, SIGTERM and SIGHUP by ending itself this way, so no signal is reported for it
+const endedBySignal = (err) => Boolean(err.signal) || (err.exitCode === 1 && /\bEEXIT: 130\b/.test(String(err.stderr ?? '')));
+
+async function sfTrace(args, viaToolingApi) {
+  let result;
+  try {
+    result = await execa('sf', ['apex', 'trace', ...args, '--json']);
+  } catch (err) {
+    // GUARD(test: test/lib/apex-runner.test.js::V14: a create the org refuses is reported as it is and no second flag is tried): only a CLI without the command may use the Tooling API; any other failure tried again could write a second flag
+    if (isMissingCommand(err)) return viaToolingApi();
+    throw sfError(err);
+  }
+  return safeParse(result.stdout)?.result ?? null;
+}
+
+const TRACE_FLAG_SOQL =
+  'SELECT Id, TracedEntityId, LogType, StartDate, ExpirationDate, DebugLevel.DeveloperName FROM TraceFlag ORDER BY ExpirationDate DESC';
+
+const expiry = (record) => Date.parse(record.ExpirationDate ?? '') || 0;
+
+async function traceFlagRecords(orgAlias) {
+  const records = await sfTrace(['list', '--target-org', flagValue(orgAlias, 'The org')], () =>
+    query(orgAlias, TRACE_FLAG_SOQL, { tooling: true }),
+  );
+  if (!Array.isArray(records)) throw new Error('sf apex trace list printed no readable result.');
+  return [...records].sort((a, b) => expiry(b) - expiry(a));
+}
+
+async function createTraceFlagRecord(orgAlias, { entityId, logType, debugLevelId, start, expiration }) {
+  const values = [
+    `TracedEntityId=${entityId}`,
+    `LogType=${logType}`,
+    `DebugLevelId=${debugLevelId}`,
+    `StartDate=${toApiDateTime(start)}`,
+    `ExpirationDate=${toApiDateTime(expiration)}`,
+  ].join(' ');
+  return sfJson([
+    'data', 'create', 'record', '--use-tooling-api', '--sobject', 'TraceFlag',
+    '--values', values, '--target-org', orgAlias, '--json',
+  ]);
+}
+
+export async function deleteTraceFlag(orgAlias, id) {
+  await sfTrace(['delete', '--trace-flag-id', flagValue(id, 'The trace flag id'), '--target-org', flagValue(orgAlias, 'The org')], () =>
+    sfJson([
+      'data', 'delete', 'record', '--use-tooling-api', '--sobject', 'TraceFlag',
+      '--record-id', id, '--target-org', orgAlias, '--json',
+    ]),
+  );
+}
+
+const CODE_KINDS = {
+  class: { sobject: 'ApexClass', label: 'Apex class' },
+  trigger: { sobject: 'ApexTrigger', label: 'Apex trigger' },
+};
+
+function oneTarget({ user, all, className, triggerName }) {
+  const named = [user && '--user', all && '--all', className && '--class', triggerName && '--trigger'].filter(Boolean);
+  if (named.length > 1) throw new Error(`Use only one of ${named.join(', ')}.`);
+  if (className) return { kind: 'class', name: className };
+  if (triggerName) return { kind: 'trigger', name: triggerName };
+  return null;
+}
+
+async function resolveCodeId(orgAlias, { kind, name }) {
+  const { sobject, label } = CODE_KINDS[kind];
+  const records = await query(orgAlias, `SELECT Id, NamespacePrefix FROM ${sobject} WHERE Name = '${soqlQuote(name)}'`);
+  const own = records.find((r) => !r.NamespacePrefix) ?? (records.length === 1 ? records[0] : null);
+  if (own) return own.Id;
+  if (records.length === 0) throw new Error(`${label} "${name}" not found in org "${orgAlias}".`);
+  throw new Error(
+    `${label} "${name}" exists only in installed packages, more than once (namespaces ${records.map((r) => r.NamespacePrefix).join(', ')}); sfdt cannot tell which one is meant.`,
+  );
+}
+
 /**
- * Start (create) a USER_DEBUG trace flag for a user.
+ * Start (create) a trace flag.
  *
  * @param {string} orgAlias
  * @param {object} [options]
@@ -148,30 +228,41 @@ export async function ensureDebugLevel(orgAlias, developerName = DEFAULT_DEBUG_L
  * @param {number} [options.durationMinutes] - Trace window in minutes (default 60, capped at 24 h).
  * @param {string} [options.debugLevel] - DebugLevel DeveloperName (default SFDT_Trace, created on demand).
  */
-export async function startTrace(orgAlias, { user, durationMinutes = 60, debugLevel = DEFAULT_DEBUG_LEVEL } = {}) {
+export async function startTrace(
+  orgAlias,
+  { user, className, triggerName, durationMinutes = 60, debugLevel = DEFAULT_DEBUG_LEVEL } = {},
+) {
+  const code = oneTarget({ user, className, triggerName });
+  const org = flagValue(orgAlias, 'The org');
+  const levelName = flagValue(debugLevel, 'The debug level');
   const minutes = Math.min(Math.max(Number(durationMinutes) || 60, 1), MAX_TRACE_MINUTES);
-  const username = user ?? (await getDefaultUsername(orgAlias));
-  const userId = await resolveUserId(orgAlias, username);
+  const username = code ? null : (user ?? (await getDefaultUsername(orgAlias)));
+  const entityId = code ? await resolveCodeId(orgAlias, code) : await resolveUserId(orgAlias, username);
   const level = await ensureDebugLevel(orgAlias, debugLevel);
   const start = new Date();
   const expiration = new Date(start.getTime() + minutes * 60_000);
-  const values = [
-    `TracedEntityId=${userId}`,
-    'LogType=USER_DEBUG',
-    `DebugLevelId=${level.id}`,
-    `StartDate=${toApiDateTime(start)}`,
-    `ExpirationDate=${toApiDateTime(expiration)}`,
-  ].join(' ');
-  const result = await sfJson([
-    'data', 'create', 'record', '--use-tooling-api', '--sobject', 'TraceFlag',
-    '--values', values, '--target-org', orgAlias, '--json',
-  ]);
+  const logType = code ? 'CLASS_TRACING' : 'USER_DEBUG';
+  const viaToolingApi = () =>
+    createTraceFlagRecord(orgAlias, { entityId, logType, debugLevelId: level.id, start, expiration });
+  const create = code
+    ? viaToolingApi()
+    : sfTrace(
+        ['create', '--traced-entity-id', entityId, '--debug-level', levelName, '--log-type', logType, '--duration', String(minutes), '--target-org', org],
+        viaToolingApi,
+      );
+  const result = await create.catch((err) => {
+    throw Object.assign(err, endedBySignal(err) ? { createEndedBySignal: true, message: err.shortMessage ?? err.message } : { createEndedBySignal: false });
+  });
   const traceFlagId = result?.id;
-  if (!traceFlagId) throw new Error(`Could not create a trace flag for ${username} in org "${orgAlias}".`);
+  if (!traceFlagId) {
+    throw new Error(`Could not create a trace flag for ${code ? `${code.kind} ${code.name}` : username} in org "${orgAlias}".`);
+  }
   return {
     org: orgAlias,
     user: username,
-    userId,
+    userId: code ? null : entityId,
+    ...(code ? { [code.kind]: code.name, tracedEntityId: entityId } : {}),
+    logType,
     traceFlagId,
     debugLevel,
     debugLevelCreated: level.created,
@@ -183,11 +274,7 @@ export async function startTrace(orgAlias, { user, durationMinutes = 60, debugLe
 
 /** List trace flags in the org (USER_DEBUG and otherwise). Read-only. */
 export async function listTraceFlags(orgAlias) {
-  const records = await query(
-    orgAlias,
-    'SELECT Id, TracedEntityId, LogType, StartDate, ExpirationDate, DebugLevel.DeveloperName FROM TraceFlag ORDER BY ExpirationDate DESC',
-    { tooling: true },
-  );
+  const records = await traceFlagRecords(orgAlias);
   const now = Date.now();
   return {
     org: orgAlias,
@@ -211,24 +298,20 @@ export async function listTraceFlags(orgAlias) {
  * @param {string} [options.user] - Only this username's USER_DEBUG flags (default: the org's authenticated user).
  * @param {boolean} [options.all] - Delete every USER_DEBUG trace flag in the org.
  */
-export async function stopTrace(orgAlias, { user, all = false } = {}) {
-  let soql = "SELECT Id FROM TraceFlag WHERE LogType = 'USER_DEBUG'";
-  let username = null;
-  if (!all) {
-    username = user ?? (await getDefaultUsername(orgAlias));
-    const userId = await resolveUserId(orgAlias, username);
-    soql += ` AND TracedEntityId = '${soqlQuote(userId)}'`;
-  }
-  const records = await query(orgAlias, soql, { tooling: true });
+export async function stopTrace(orgAlias, { user, all = false, className, triggerName } = {}) {
+  const code = oneTarget({ user, all, className, triggerName });
+  const username = code || all ? null : (user ?? (await getDefaultUsername(orgAlias)));
+  const entityId = code ? await resolveCodeId(orgAlias, code) : username ? await resolveUserId(orgAlias, username) : null;
+  const logType = code ? 'CLASS_TRACING' : 'USER_DEBUG';
+  const records = (await traceFlagRecords(orgAlias)).filter(
+    (r) => r.LogType === logType && (entityId === null || r.TracedEntityId === entityId),
+  );
   const deleted = [];
   for (const r of records) {
-    await sfJson([
-      'data', 'delete', 'record', '--use-tooling-api', '--sobject', 'TraceFlag',
-      '--record-id', r.Id, '--target-org', orgAlias, '--json',
-    ]);
+    await deleteTraceFlag(orgAlias, r.Id);
     deleted.push(r.Id);
   }
-  return { org: orgAlias, user: username, deleted: deleted.length, ids: deleted };
+  return { org: orgAlias, user: username, ...(code ? { [code.kind]: code.name } : {}), deleted: deleted.length, ids: deleted };
 }
 
 /** Map a raw ApexLog record to the compact shape sfdt reports. */
@@ -345,6 +428,20 @@ export async function watchLogs(orgAlias, options = {}, deps = {}) {
   return { org: orgAlias, watchedMs: now() - startedAt, newLogs: collected.length, logs: collected };
 }
 
+function logLevelFlags({ debugLevel, categoryLevels }) {
+  const categories = categoryLevels ?? [];
+  if (debugLevel && categories.length > 0) throw new Error('Use --debug-level or --category-level, not both.');
+  if (debugLevel && !/^[A-Za-z_]+$/.test(debugLevel)) {
+    throw new Error(`--debug-level must be a level name such as DETAIL (got "${debugLevel}").`);
+  }
+  for (const entry of categories) {
+    if (!/^[A-Za-z_]+=[A-Za-z_]+$/.test(String(entry))) {
+      throw new Error(`--category-level must have the form Category=Level, for example Apex_code=FINEST (got "${entry}").`);
+    }
+  }
+  return [...(debugLevel ? ['--debug-level', debugLevel] : []), ...categories.flatMap((entry) => ['--category-level', entry])];
+}
+
 /**
  * Execute Anonymous Apex from a file or an inline code string.
  * Mutating — the code runs with the authenticated user's permissions.
@@ -358,8 +455,9 @@ export async function watchLogs(orgAlias, options = {}, deps = {}) {
  * @param {string} [options.file] - Path to a .apex file.
  * @param {string} [options.code] - Inline Apex code (written to a temp file).
  */
-export async function runAnonymous(orgAlias, { file, code } = {}) {
+export async function runAnonymous(orgAlias, { file, code, debugLevel, categoryLevels = [] } = {}) {
   if (!file && !code) throw new Error('Provide Apex code via a file or inline string.');
+  const logFlags = logLevelFlags({ debugLevel, categoryLevels });
   let apexFile = file;
   let tmpDir = null;
   if (!apexFile) {
@@ -369,7 +467,7 @@ export async function runAnonymous(orgAlias, { file, code } = {}) {
   }
   try {
     // GUARD(test: test/lib/apex-runner.test.js::returns diagnostics for a successful run from a file): sf apex run exits non-zero yet prints its result
-    const proc = await execa('sf', ['apex', 'run', '--file', apexFile, '--target-org', orgAlias, '--json'], {
+    const proc = await execa('sf', ['apex', 'run', '--file', apexFile, '--target-org', orgAlias, '--json', ...logFlags], {
       reject: false,
     });
     const parsed = safeParse(proc.stdout);

@@ -43,3 +43,50 @@ The tests that need a real run directory replace `runDir` with the directory the
 - That an installed plugin is listed by `sf plugins --json` with a `type` other than `jit`.
 - The rule names, severities, tags and messages of the three violations: they are examples, not
   output of the PMD engine.
+
+## `engine-not-started.json` (an engine that did not run)
+
+**Hand-written, not captured**, from the source of `@salesforce/code-analyzer-core` 0.54.0, read
+without running it:
+
+- `dist/code-analyzer.js`: every engine that could not be created is added to the result of a run,
+  whether the rule selector chose it or not (`uninstantiableEnginesMap`). An engine that threw while
+  it ran gets `UnexpectedErrorEngineRunResults` with its real version.
+- `dist/results.js`: such an engine has the version `unknown` and exactly one violation, without a
+  code location (`locations` holds one entry whose only defined field is `comment`,
+  "Undefined Code Location").
+- `dist/rules.js`: the rule of that violation is `UninstantiableEngineError` (the engine could not be
+  created) or `UnexpectedEngineError` (it threw while running); severity 1, no tags, no resources.
+- `dist/messages.js`: the messages are `The engine with name '%s' could not be instantiated. %s` and
+  `The engine with name '%s' threw an unexpected error: %s`, where the second value is the error and
+  its stack.
+
+The error and its stack are a placeholder, and so is `runDir`. The tests build the
+`UnexpectedEngineError` result and a result with one healthy and one failed engine from this file
+and `test-hint-rule.json`.
+
+## Captured results
+
+Unlike the two files above, these were captured from a real run (`sf code-analyzer run --output-file <file>.json`).
+The six files of the table below are result files written by Code Analyzer 5.17.0 (`code-analyzer` 0.54.0 in `versions`) of Salesforce CLI
+2.161.16, run against a scratch org and a small project. They were scrubbed before they were copied
+here: `runDir`, an absolute path of the machine, was removed. In the unscrubbed files the paths in
+`locations[].file` are relative to that `runDir`, as they are here.
+
+| File | What was run | What it shows |
+|---|---|---|
+| `test-hint-rule.json` | the PMD rule `ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation` on two test classes without a hint | two violations of severity 4 |
+| `no-rule-selected.json` | a rule selector that matches no rule | exit 0, no violations, and `versions` lists no engine: nothing was scanned |
+| `apexguru-findings.json` | the `apexguru` engine with a target org, on a class with SOQL and DML in a loop | two violations, `insights.apexguru.status` is `completed` |
+| `apexguru-clean.json` | the `apexguru` engine with a target org, on classes it has nothing to say about | no violations, `completed` |
+| `apexguru-org-not-found.json` | the `apexguru` engine with an org alias that does not exist | exit 0, no violations, `insights.apexguru.status` is `skipped` |
+| `apexguru-no-org.json` | the `apexguru` engine with no target org and no default org | exit 0, no violations, `skipped` |
+
+A run with `--severity-threshold` whose threshold was met wrote the same file as `test-hint-rule.json`,
+printed `Error (ThresholdExceeded): 2 violations met or exceeded the severity threshold of "Info".`
+and exited non-zero. The exit code itself was not captured, so no test depends on its value.
+
+The exact command lines were not kept with the captures.
+
+Read by `test/lib/code-analyzer-script.test.js`, `test/lib/quality-cli.test.js`,
+`test/lib/test-hints.test.js` and `test/lib/apexguru-runner.test.js`.

@@ -313,8 +313,10 @@ Compares metadata between two orgs, or local source and an org, by name. `conten
   * `target` (string, required): Target org alias.
 
 #### `sfdt_quality`
-Runs Salesforce Code Analyzer on the project, runs only the ApexGuru org-side check, or generates an AI fix plan from the results.
+Runs Salesforce Code Analyzer on every package directory of the project, runs only the ApexGuru org-side check, or generates an AI fix plan from the results. Returns the stored scan (`logs/quality-latest.json`): `status` (`PASS`, `FAIL` or `SKIPPED`; a scan that did not run is `SKIPPED`, never `PASS`), `summary` by severity and `violations`.
 * **Arguments:**
+  * `ruleSelector` (string array, optional): Code Analyzer rule selectors to run in place of its Recommended set, e.g. `["pmd:Security"]`. A selector that matches no rule gives `SKIPPED`.
+  * `severityThreshold` (number, optional): `1` (Critical) to `5` (Info). A violation of this severity or worse, or a scan that did not run, is then an error. Default: `quality.severityThreshold` of the config, else none. `0` turns the threshold of the config off for this run.
   * `fixPlan` (boolean, optional): Also ask the configured AI provider for a plan to fix what was found. The output of the run, with the plan, is then in `output` (or `stdout`, when the analyzer left no result file). It is one answer; no interactive AI session is started.
   * `apexGuru` (boolean, optional): Run only the ApexGuru org-side analysis check. License/edition-gated — degrades to `skipped`/`warn`, never an error; returns `logs/apexguru-latest.json`.
   * `org` (string, optional): Target org alias for the ApexGuru check (default: the configured `defaultOrg`).
@@ -569,13 +571,15 @@ Runs Apex tests via the enhanced test runner, optionally limited to specific cla
 * **Arguments:**
   * `org` (string, optional): org alias to run the tests in. Defaults to `config.defaultOrg`.
   * `classNames` (string[], optional): only run these Apex test classes.
-* **Result:** `org`, `passed`, `failed`, `skipped`, `failures` (each `name`, `message`) and `coverage` (`testRun`, `orgWide`). A failing test, a run without tests and results that cannot be read are errors with what is known in `data`.
+* **Result:** `org`, `passed`, `failed`, `skipped`, `failures` (each `name`, `message`) and `coverage` (`testRun`, `orgWide`, `threshold`, `belowThreshold`). `threshold` is `testConfig.coverageThreshold`; `belowThreshold` is `true` when the coverage of the run is below it, which is not an error. `testRun` and `belowThreshold` are `null` when the run reported no coverage of its own. A failing test, a run without tests and results that cannot be read are errors with what is known in `data`.
 
 #### `sfdt_data_export`
-Exports a configured data set from the org into data files of the project, over an earlier export. Changes no org. Not offered in read-only mode.
+Exports a configured data set from the org into data files of the project, over an earlier export: a tree data set as record files with a plan, a bulk data set (`bulk.json` operations with a `query`) as one CSV per query over Bulk API v2. Changes no org. Not offered in read-only mode.
 * **Arguments:**
   * `set` (string, **required**): data set name.
   * `org` (string, optional): org alias.
+  * `wait` (integer, optional): for a bulk data set, minutes to wait for each export job. Defaults to `config.data.bulk.waitMinutes` (10).
+* **Result:** for a tree data set `set`, `org`, `outputDir`, `planFile` and `records`. For a bulk data set `set`, `org`, `kind: "bulk"`, `waitMinutes`, `errorCount` and `operations` (each `sobject`, `file`, `status` and, by status, `records` and `outputFile`, `error` and `jobId`, or `reason`). A bulk export with a failed operation is an error with that same result: an export that did not finish within the wait names its job in `jobId` and in `error`, its file is not written, and the way on is a longer `wait`.
 
 #### `sfdt_apex_logs`
 Lists recent Apex debug logs, or retrieves one log body by Id. Read-only.
@@ -604,6 +608,7 @@ Builds a release: the manifest, a README for it, and the section of the version 
 #### `sfdt_scratch_create`
 Creates a scratch org. **Requires `confirmExecution`.**
 * **Arguments:** `alias`, `days`, `confirmExecution` (**required**).
+* The Dev Hub, edition, snapshot, source org and release come from `scratch` in `.sfdt/config.json` (see `sfdt scratch` in [USAGE.md](./USAGE.md)); this tool and `sfdt_scratch_pool` have no arguments for them.
 
 #### `sfdt_scratch_delete`
 Deletes a scratch org by alias/username. **Requires `confirmExecution`.**
@@ -646,12 +651,17 @@ Lists the Apex debug trace flags of the org. Read-only.
 * **Arguments:** `org`.
 
 #### `sfdt_apex_trace`
-Starts or stops Apex debug trace flags: writes `TraceFlag` records. **Requires `confirmExecution`.**
-* **Arguments:** `action` (`start` | `stop`, **required**), `org`, `user`, `duration` (minutes, start only), `debugLevel` (start only), `all` (stop only), `confirmExecution` (**required**).
+Starts or stops Apex debug trace flags: writes `TraceFlag` records, for a user or for one Apex class or trigger. A flag for a class or trigger sets the log levels of that code; a user trace flag is still needed to get a log. **Requires `confirmExecution`.**
+* **Arguments:** `action` (`start` | `stop`, **required**), `org`, one of `user`, `class` and `trigger`, `duration` (minutes, start only), `debugLevel` (start only), `all` (stop only: every user's `USER_DEBUG` flags), `confirmExecution` (**required**).
+* **Result:** `start` returns `traceFlagId`, `logType`, `user` and `userId` (or `class` or `trigger` with `tracedEntityId`), `debugLevel`, `debugLevelCreated`, `durationMinutes`, `startDate` and `expirationDate`; `stop` returns `deleted` and `ids`.
+* User flags go through `sf apex trace`. With a Salesforce CLI that does not have that command, and for a class or trigger, the Tooling API is used. A flag the org refuses is an error and is not tried a second way.
 
 #### `sfdt_apex_run`
-Executes Anonymous Apex in the org from a project file or inline code. **Requires `confirmExecution`.**
-* **Arguments:** `org`, `file` (project-relative path) or `apexCode` (inline), `confirmExecution` (**required**).
+Executes Anonymous Apex in the org from a project file or inline code, and returns the debug log of the run in `logs`. **Requires `confirmExecution`.**
+* **Arguments:** `org`, `file` (project-relative path) or `apexCode` (inline), `debugLevel` (`NONE`, `DEBUGONLY`, `DB`, `PROFILING`, `CALLOUT` or `DETAIL`) or `categoryLevels` (array of `Category=Level`), not both, `confirmExecution` (**required**).
+* `debugLevel` and `categoryLevels` are passed to `sf apex run`. An active trace flag of the user wins over them: the log then has the levels of the flag.
+
+`sfdt apex capture -- <command>` (run a command and save the debug logs it left, see [USAGE.md](./USAGE.md)) has no MCP tool: it would run any command the caller names.
 
 ---
 
@@ -732,6 +742,32 @@ that folder), and `agent-plugin/skills` points outside `agent-plugin/`, so such 
 no skills. The MCP server entry and the hook do not depend on the link. Where the skills are missing,
 `sfdt skills export --target claude` writes them into the project's `.claude/skills/`.
 
+**Analysing a debug log: a server you add yourself.** sfdt saves debug logs (`sfdt apex logs get`,
+`sfdt apex capture`) and sums up their governor limits; it has no tools that read a log for slow
+methods, queries or its call tree. Certinia's
+[`@certinia/apex-log-mcp`](https://github.com/certinia/debug-log-analyzer-mcp) (BSD-3-Clause; 2.1.0
+when this was written; needs Node.js 22 or later) is an MCP server that does, from a log file on
+disk such as the ones `sfdt apex capture` writes. The plugin does not contain it and does not start
+it: `agent-plugin/.mcp.json` lists only sfdt. To use it, add it to your client's MCP configuration
+yourself. This is the entry its README gives, with `--read-only` added:
+
+```json
+{
+  "mcpServers": {
+    "apex-log-mcp": {
+      "command": "npx",
+      "args": ["-y", "@certinia/apex-log-mcp", "--read-only"]
+    }
+  }
+}
+```
+
+It is another project's code, run under your account: read its README before you add it. Besides
+the tools that analyse a file, it has tools that run Anonymous Apex and create trace flags in an org
+through the Salesforce CLI. `--read-only`, as above, refuses those two; its README also describes
+`--deny-orgs` and `--deny-org-writes`. sfdt's confirmation hook and `confirmExecution` do not cover
+its tools. sfdt has not been tested together with it.
+
 **The hook.** `agent-plugin/hooks/sfdt-confirm.mjs` asks for the person's confirmation before a call
 it takes for `sfdt deploy`, `sfdt rollback` or `sfdt release`. The plugin's hook files send it two
 kinds of call: a command for the agent's `Bash` tool, and a call to one of the MCP tools
@@ -765,8 +801,8 @@ to a production org needs.
 `"ship": "sfdt deploy --org prod"` and whose `scripts/ship.sh` runs `sfdt deploy --org prod`:
 
 - a direct call: `sfdt deploy --org prod`, `sfdt rollback --org prod`, `sfdt release 1.2.0`;
-- a `package.json` script that runs one: `npm run ship`;
-- a shell script it can read that runs one: `bash scripts/ship.sh`;
+- one of these run by `sfdt apex capture`: `sfdt apex capture -- sfdt deploy --org prod`;
+- a script that runs one: `npm run ship` (in `package.json`), `bash scripts/ship.sh` (a file it can read);
 - a call to one of the four MCP tools. None of them takes `dryRun`, and they are asked about with it
   as well.
 

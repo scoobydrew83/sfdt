@@ -1,0 +1,17 @@
+{
+  "name": "FIELD_INTEGRITY_EXCEPTION",
+  "message": "This entity is already being traced by a trace flag with a start and expiration date that overlap this trace flag's start and expiration date.: Traced Entity ID",
+  "exitCode": 1,
+  "context": "CreateTrace",
+  "data": {
+    "message": "This entity is already being traced by a trace flag with a start and expiration date that overlap this trace flag's start and expiration date.: Traced Entity ID",
+    "errorCode": "FIELD_INTEGRITY_EXCEPTION",
+    "fields": [
+      "TracedEntityId"
+    ]
+  },
+  "warnings": [],
+  "code": "1",
+  "status": 1,
+  "commandName": "CreateTrace"
+}

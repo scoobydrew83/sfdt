@@ -21,12 +21,15 @@ If the project uses the sfdt CLI (`.sfdt/` directory present), use its data comm
 
 ```bash
 sfdt data list                      # configured data sets
-sfdt data export <set> --org <alias> --json   # sf data export tree, per the set's queries
+sfdt data export <set> --org <alias> --json   # tree set: sf data export tree, per the set's queries
+sfdt data export <set> --org <alias> --wait 30 --json   # bulk set: one CSV per "query" in bulk.json (sf data export bulk)
 sfdt data import <set> --org <alias> --json   # sf data import tree, relationships kept
 sfdt data load <set> --org <alias> --json     # Bulk API 2.0 import/upsert of the set's CSVs
 ```
 
 `sfdt data load` refuses a production org unless you pass `--production`, and asks for confirmation before it writes (`--yes` skips the prompt).
+
+A bulk export that does not finish within `--wait` exits 1 and names the job in `result.operations[].jobId`; its CSV is not written. Run it again with a longer wait: `sf data export resume` only knows jobs that `sf data export bulk` started without `--wait`.
 
 ## Who owns raw data writes
 

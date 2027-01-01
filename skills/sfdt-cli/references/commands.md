@@ -71,18 +71,21 @@ Deploy to a Salesforce org — interactive manifest flow by default, or a self-c
 
 Run Apex tests with the enhanced test runner.
 
-**Usage**: `sfdt test [--org <alias>] [--class-names <list>] [--json] [--logic]`
+**Usage**: `sfdt test [--org <alias>] [--class-names <list> | --suite-names <list> | --tests <list>] [--test-level <level>] [--json] [--logic]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
 | `--class-names <list>` | Run only these Apex test classes (comma-separated), overriding configured classes |
+| `--suite-names <list>` | Run only these Apex test suites (comma-separated) |
+| `--tests <list>` | Run only these tests (`Class.method` or a class name, comma-separated) |
+| `--test-level <level>` | `RunLocalTests`, `RunAllTestsInOrg` or `RunSpecifiedTests` for this run; a whole-org level cannot be combined with the three flags above, and those three exclude each other |
 | `--org <alias>` | Org to run the tests in (default: `defaultOrg`) |
 | `--json` | One JSON envelope with counts, failures and coverage; an error envelope when a test failed, none ran or the results could not be read (Apex runner only) |
 | `--logic` | Run Apex + Flow tests together via `sf logic run test` (beta at time of writing — check `sf logic run test --help`); pairs with `--org`, `--test-level`, `--tests`, `--category`, `--code-coverage`, `--wait` |
 
 **Behavior**:
-1. Runs the test script (catches errors, doesn't immediately exit on failure)
+1. Runs the test script, which makes one `sf apex run test` call (catches errors, doesn't immediately exit on failure). A run in which no test passed or failed fails; coverage below `testConfig.coverageThreshold` is a warning
 2. If tests failed AND AI is enabled: offers AI-powered failure analysis with Bash, Read, Grep tools
 3. Exits with code 1 if tests failed
 
@@ -94,7 +97,7 @@ Run Apex tests with the enhanced test runner.
 
 Run code quality analysis and optionally generate an AI fix plan.
 
-**Usage**: `sfdt quality [--all] [--fix-plan] [options]`
+**Usage**: `sfdt quality [--all] [--severity-threshold <n>] [--rule-selector <selector>]... [--target <path>]... [--config-file <path>] [--fix-plan] [options]`
 
 **Options**:
 | Flag | Description |
@@ -102,11 +105,17 @@ Run code quality analysis and optionally generate an AI fix plan.
 | `--all` | Runs code-analyzer (same as the default) |
 | `--fix-plan` | Generate AI-powered fix plan grouped by severity |
 | `--include-fixes` | Ask Code Analyzer v5 for actionable fixes/suggestions (feeds the fix plan) |
-| `--api67` / `--test-hints` | Targeted readiness scans (user-mode API v67; `@IsTest(testFor=...)` hints); both support `--json` |
+| `--severity-threshold <n>` | Exit 1 on violations of this severity or worse (`1` Critical to `5` Info) and when the scan did not run. Default: `quality.severityThreshold` of the config, else none. (`--gate` has its own default, `3`) |
+| `--rule-selector <selector>` | Rules to run in place of the Recommended set (`pmd:Security`, `sfge`, a rule name); repeatable. No matching rule → SKIPPED |
+| `--target <path>` | Scan this path in place of the package directories; repeatable. A relative path is read from the working directory |
+| `--config-file <path>` | Code Analyzer config for this run, a relative path read from the working directory; refused when it has a setting that could run code from the repository. Relative paths inside the file are read from the project root |
+| `--api67` / `--test-hints` | Targeted readiness scans (user-mode API v67; `@IsTest(testFor=...)` hints, by the PMD rule of Code Analyzer when it is installed, else by sfdt's own scanner; `scanner` in the output says which); both support `--json` |
+| `--apexguru` / `--skip-apexguru` / `--org <alias>` | Only, or without, the ApexGuru org-side check (`sf code-analyzer run --rule-selector apexguru --target-org`); advisory, `skipped` when it did not scan |
 | `--agent` | Non-interactive agent mode (don't block on the AI fix-plan session) |
 
 **Behavior**:
-- Default (no flags): runs `quality/code-analyzer.sh` only
+- Default (no flags): runs `quality/code-analyzer.sh` on every package directory, prints the violations per severity and stores the result in `logs/quality-latest.json` for the dashboard; then the advisory ApexGuru check
+- Without a threshold the exit code does not depend on the violations; a scan that did not run is SKIPPED, never clean
 - `--all`: runs code-analyzer (same as the default)
 - `--fix-plan`: takes accumulated output and generates AI fix plan (requires AI enabled)
 
@@ -197,16 +206,17 @@ Redeploy previous manifest to a target org. The command name is kept, but it onl
 
 Run post-deployment smoke tests against a target org.
 
-**Usage**: `sfdt smoke [--org <alias>]`
+**Usage**: `sfdt smoke [--org <alias>] [--dry-run]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
 | `--org <alias>` | Target org alias (default: config.defaultOrg) |
+| `--dry-run` | Show what would run, and run nothing |
 
-**Environment**: Sets `SFDT_TARGET_ORG` to specified or default org.
+**Behavior**: runs `smokeTests.testClasses` (an exported `SFDT_SMOKE_TESTS` wins) through the test engine of `sfdt test`, prints one `[PASS]`/`[FAIL]` line per test, then checks `deployment.keyClasses` in the org. Its result file goes to `logs/smoke/test-results/`, not `logs/test-results/`, so it is never taken for the latest `sfdt test` run. With no smoke classes and no terminal the result is `SKIPPED` (exit 0), never passed; the key-class check still runs. Exit 1 when a test or key class failed.
 
-**Script invoked**: `scripts/ops/smoke.sh`
+**Script invoked**: `scripts/core/enhanced-test-runner.sh` (`scripts/ops/smoke.sh` is deprecated and no longer used)
 
 ---
 
@@ -422,13 +432,14 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 | `sfdt permissions grant\|revoke <Object.Field...> --parent <permset> [--level read\|edit]`, `sfdt permissions assign --parent <permset> --user <username>`, `sfdt permissions fix <Object>` | The writable half. PROFILES ARE REFUSED — Salesforce does not allow direct DML on profile-owned permission entries; those need the Metadata API. `fix` is the bulk fix, applying what THIS REPO declares but the org is missing; `extra-in-org` grants are deliberately left alone, since removing access nobody asked to remove is a riskier decision. All reversible via the ledger |
 | `sfdt ledger list\|show <id>\|verify\|undo <id> [--limit] [--json]` | The append-only, hash-chained record of every org change sfdt made, with the state it replaced. `verify` detects a line edited or removed and names both its recorded seq and its current line. `undo` REVERSES a change by appending a compensating entry — history is never rewritten; a second undo is refused. Status is derived: applied / failed / undone / **pending** (recorded but its outcome never was — the command may have been interrupted mid-write). Deliberate exception to golden principle #5: if the before-state cannot be recorded, the org write does NOT happen |
 | `sfdt permissions matrix <Object>\|drift <Object> [--org] [--user <username>] [--offline] [--fail-on-drift] [--json]` | Object and field access. Reports what is **GRANTED**, NEVER "effective": muting permission sets subtract access, are Metadata-API only and cannot be queried, so a computed union is an upper bound — every result carries that caveat and no data field uses the word. Queries are scoped to ONE object, which is what keeps a FieldPermissions scan (100k–1M rows org-wide) bounded. `--user` walks permission set GROUPS to their member sets (two hops — skipping the second silently loses every grant a group carries). `--offline` reads profiles/permission sets from the repo. `drift` compares org vs source; `extra-in-org` is the verdict a security review wants. `--fail-on-drift` gates on field differences only, never on a parent matched on one side |
-| `sfdt packages list\|compare\|note <namespace> [--org] [--source] [--target] [--fail-on-drift] [--url] [--latest] [--owner] [--json]` | Installed package inventory via Tooling `InstalledSubscriberPackage`. **There is NO API for the latest available version of a managed package** — AppExchange has no public API and `SubscriberPackageVersion` is Dev-Hub-only for packages you own — so `update-available` means the installed version is behind one a HUMAN recorded, never that an API was checked, and `unknown` means nothing was recorded. `compare` is the update question that IS answerable: version drift between two orgs you are authenticated to, with `--fail-on-drift` as a CI gate (fires on real differences only, never on unknown). `note` writes `.sfdt/packages.json`, a COMMITTED repo file, merging additively so a colleague's fields survive |
+| `sfdt packages list\|compare\|note <namespace> [--org] [--source] [--target] [--fail-on-drift] [--url] [--latest] [--owner] [--json]` | Installed package inventory via `sf package installed list` (the org's `InstalledSubscriberPackage` records). **There is NO API for the latest available version of a managed package** — AppExchange has no public API and `SubscriberPackageVersion` is Dev-Hub-only for packages you own — so `update-available` means the installed version is behind one a HUMAN recorded, never that an API was checked, and `unknown` means nothing was recorded. `compare` is the update question that IS answerable: version drift between two orgs you are authenticated to, with `--fail-on-drift` as a CI gate (fires on real differences only, never on unknown). `note` writes `.sfdt/packages.json`, a COMMITTED repo file, merging additively so a colleague's fields survive |
 | `sfdt events list\|tail <channel>\|publish <Event__e> [--org] [--replay new\|all\|<id>] [--timeout <s>] [--max <n>] [--expect F=V] [--out <file>] [--field F=V] [--json]` | Platform Events + CDC. `list` enumerates every subscribable channel with its Bayeux path. `tail` subscribes over CometD — ALWAYS bounded by `--timeout`; `--replay all` replays the retention window (~24h) so you can inspect what already happened. `--expect` exits 1 if no matching event arrives, so `publish` + `tail --expect` is a publish-then-assert integration test for CI. `--json` emits ONE envelope at the end (a stream and the envelope cannot both hold); without it events stream as NDJSON. **`tail` is the only command that holds a session token in memory** (CometD cannot be proxied through `sf`) — read at point of use, never persisted; see `src/lib/org-session.js` |
 | `sfdt field usage <Object> [--org] [--offline] [--population] [--fail-on-unreferenced] [--json]` | Sweeps EVERY field on an object, batching the dependency lookup so N fields cost ceil(N/200) queries. Three states: unreferenced, referenced, and **unknown** (a standard field has no CustomField record; a failed batch also lands here) — unknown is never clean. `--population` counts non-null values, and only then can a field be `safeToRemove`: custom AND unreferenced AND zero values AND not required/unique. Every rejection carries a `keepReason`. `--offline` scans the repo instead (no org — CI-friendly), where layouts/profiles/permission sets count as STRUCTURAL and do not mark a field used; nothing offline is ever safe-to-remove. `--fail-on-unreferenced` exits 1, gating on `true` only and never on unknown |
 | `sfdt dependencies <name> [--type <t>] [--gaps] [--org]` | Tooling-API dependency graph for a component (both directions); `--gaps` adds source-parsed inferred edges the API misses |
-| `sfdt apex trace start\|list\|stop [--user] [--duration] [--level] [--all]` | Manage USER_DEBUG trace flags (Tooling API); `start` defaults to the authenticated user for 60 min and creates the `SFDT_Trace` debug level on demand |
+| `sfdt apex trace start\|list\|stop [--user] [--class] [--trigger] [--duration] [--level] [--all]` | Manage trace flags through `sf apex trace` (the Tooling API with an older Salesforce CLI); `start` defaults to the authenticated user for 60 min and creates the `SFDT_Trace` debug level on demand. `--class` or `--trigger` sets the log levels of that code only: a user flag is still needed to get a log |
 | `sfdt apex logs list\|get <id>\|watch [--limit] [--output] [--duration] [--max]` | Retrieve Apex debug logs; `watch` tails only new logs and is bounded by default (300 s) so it is CI-safe |
-| `sfdt apex run [--file <path>]` | Execute Anonymous Apex from a file or stdin; reports compile/runtime diagnostics and exits non-zero on failure |
+| `sfdt apex capture [--user] [--level] [--duration] [--wait] [--max] -- <command>` | Run a command (no shell, arguments as they are) under a user trace flag and save the debug logs that user produced meanwhile, owner-readable only, under `<logDir>/apex-capture/`, with a governor-limit summary. The flag sfdt created is deleted when the command ends, also on failure and after Ctrl+C, SIGTERM, SIGHUP or SIGQUIT (when it cannot be deleted, the output says how to); an active flag of the user is used and left alone. Exit code is the command's, or 128 plus the signal number when a signal stopped sfdt itself. CLI only, no MCP tool |
+| `sfdt apex run [--file <path>] [--debug-level <level>] [--category-level <Category=Level>]` | Execute Anonymous Apex from a file or stdin; reports compile/runtime diagnostics and the debug log, and exits non-zero on failure. The two level flags set what the log holds, unless the user has an active trace flag |
 | `sfdt soql search\|describe\|relationships\|validate\|plan\|query\|sosl` | SOQL/SOSL toolkit: schema search/describe, relationship discovery, LIMIT-0 query validation (degrades to local checks offline), REST query plans, and bounded execution with JSON/CSV export — row cap from `--limit` / `soql.defaultLimit`, clamped to `soql.maxLimit` |
 
 ### Docs, data, scratch
@@ -439,9 +450,10 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 | `sfdt docs diagram [--output <file>]` | Standalone ER diagram |
 | `sfdt record get\|edit\|clone <id> [--org] [--sobject] [--set F=V] [--dry-run]` | Read, update, or copy ONE record. Editability comes from `@sfdt/flow-core` — the same model the Chrome extension uses — so a formula, auto-number or FLS-blocked field is refused locally with its reason instead of by a round trip. `--dry-run` prints the exact body. A timed-out write reports `unknown`, never `saved` |
 | `sfdt data list\|export\|import\|delete <set> [--org]` | Named data sets over `sf data export/import tree` for sandbox & scratch seeding |
+| `sfdt data export <set> [--org] [--wait <min>]` on a `bulk.json` set | One CSV per operation that has a `query`, over `sf data export bulk`. An export that does not finish within the wait is an error that names the job (`jobId`), exit 1; a file that is there is a complete one |
 | `sfdt data load <set> [--org] [--wait <min>] [--async] [--line-ending LF\|CRLF]` | Load a `bulk.json` data set over Bulk API v2 (`sf data import\|upsert bulk`) — CSV field mapping and upsert by external id. Exits 1 if any operation failed |
-| `sfdt scratch create\|delete\|list` | Scratch org lifecycle using the configured definition file |
-| `sfdt scratch pool` | Maintain a pool of pre-created scratch orgs |
+| `sfdt scratch create\|delete\|list` | Scratch org lifecycle using the configured definition file: a convenience over `sf org create scratch`. `create [--target-dev-hub] [--edition \| --snapshot \| --source-org] [--release]` passes these to sf; each defaults to the key of that name under `scratch` in `.sfdt/config.json`, a flag wins, and one of the three shape flags leaves the config values of all three out. A snapshot name is passed through as it is |
+| `sfdt scratch pool` | Maintain a pool of pre-created scratch orgs; `pool fill` takes the same five flags as `create` |
 
 ### CI, PRs, releases
 

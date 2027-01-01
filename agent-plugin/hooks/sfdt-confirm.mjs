@@ -329,6 +329,8 @@ function plainSfdtCall(text) {
   } else if (words[0] === 'npx' && words[1] && SFDT_PACKAGE.test(words[1])) from = 2;
   else return null;
   const args = words.slice(from);
+  // GUARD(test: test/agent-plugin.test.js::G21: asks through the hook process, as both agents): sfdt apex capture runs the command written after it, so the call is read as any other command
+  if (args.some((word) => word.toLowerCase() === 'capture')) return null;
   // GUARD(test: test/agent-plugin.test.js::G04: asks before the plain call): capitals must not hide a gated word
   const gated = (word) => (GATED_SUBCOMMANDS.includes(word.toLowerCase()) ? word.toLowerCase() : null);
   const first = args[0];

@@ -9,9 +9,10 @@ import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { isNonInteractive } from '../lib/non-interactive.js';
 import { scanApexReadiness, shouldFailBuild, API_V67 } from '../lib/api-readiness.js';
-import { runTestForHintsCheck } from '../lib/smart-deploy.js';
+import { runTestHintsCheck } from '../lib/test-hints.js';
 import { runApexGuruCheck, persistApexGuruSnapshot } from '../lib/apexguru-runner.js';
 import { runQualityGate, DEFAULT_BASELINE, DEFAULT_SEVERITY_THRESHOLD } from '../lib/quality-gate.js';
+import { analyzerRunEnv, plainRunThreshold, readQualityScan, severitySummary, storeQualityScan, thresholdFailure } from '../lib/quality-run.js';
 import { renderQualitySummary } from '../lib/pr-summary.js';
 import { postHostComment } from '../lib/pr-comment.js';
 import {
@@ -75,12 +76,13 @@ async function runTestHintsScan(options) {
   const jsonMode = !!options.json;
   try {
     const config = await loadConfig();
-    const check = await runTestForHintsCheck(config._projectRoot, config);
+    const check = await runTestHintsCheck(config);
     if (jsonMode) {
       emitJson(check);
       return;
     }
     print.header('RunRelevantTests hint check (@IsTest(testFor=...))');
+    print.info(`Checked with: ${check.scannerNote}`);
     if (check.status === 'ok') {
       print.success(check.summary);
     } else {
@@ -119,9 +121,6 @@ function renderApexGuruResult(check) {
   for (const f of check.findings) {
     const where = `${f.file}${f.line != null ? `:${f.line}` : ''}`;
     console.log(chalk.yellow(`    [${f.type}] ${where}  ${f.description}`));
-  }
-  for (const d of check.degraded ?? []) {
-    console.log(chalk.dim(`    (not analyzed) ${d.file} — ${d.error}`));
   }
 }
 
@@ -281,6 +280,8 @@ async function runApi67Scan(options) {
   }
 }
 
+const collect = (value, previous) => [...previous, value];
+
 function installHint(reason) {
   return reason.includes(TRUST_ENV_VAR) ? '' : ' Code Analyzer auto-installs with a modern sf CLI, or run: sf plugins install code-analyzer';
 }
@@ -295,7 +296,7 @@ export function registerQualityCommand(program) {
     .option('--output-file <path>', 'Also write the Code Analyzer v5 results to a file; the format follows the extension (e.g. .sarif for code-scanning upload)')
     .option('--agent', 'Non-interactive agent mode (do not block waiting on the AI fix-plan session)')
     .option('--api67', "Run only the API v67 (Summer '26) user-mode readiness scan of local Apex sources")
-    .option('--test-hints', "Run only the RunRelevantTests hint check: flag @IsTest classes with no @IsTest(testFor=...) annotation (Spring '26)")
+    .option('--test-hints', "Run only the RunRelevantTests hint check: flag @IsTest classes with no @IsTest(testFor=...) annotation (Spring '26), with the Code Analyzer rule when Code Analyzer is installed")
     .option('--apexguru', 'Run only the ApexGuru org-side analysis check (license/edition-gated; degrades to skipped, never an error)')
     .option('--skip-apexguru', 'Skip the additive ApexGuru org-side check during analyzer runs')
     .option('--org <alias>', 'Target org for the ApexGuru check (defaults to defaultOrg from .sfdt/config.json)')
@@ -306,7 +307,13 @@ export function registerQualityCommand(program) {
     .option('--allow-analyzer-config', 'With --gate: pass although code-analyzer.yml, or the ESLint ignore file it names, changed since the base (review it first)')
     .option('--allow-registry-customizations', 'With --gate: pass although `registryCustomizations` in sfdx-project.json changed since the base (review them first)')
     .option('--update-baseline', 'With --gate: write the current violations to the baseline (a full scan when --base is not given)')
-    .option('--severity-threshold <n>', `With --gate: fail on new violations of this severity or worse, 1 (Critical) to 5 (Info) (default ${DEFAULT_SEVERITY_THRESHOLD})`)
+    .option(
+      '--severity-threshold <n>',
+      `Fail on violations of this severity or worse, 1 (Critical) to 5 (Info), and when the scan did not run (default: quality.severityThreshold of the config, else off; 0 turns it off). With --gate: only new violations count (default ${DEFAULT_SEVERITY_THRESHOLD})`,
+    )
+    .option('--rule-selector <selector>', 'Code Analyzer rules to run in place of its Recommended set, e.g. pmd:Security or sfge; repeat for more', collect, [])
+    .option('--target <path>', 'Scan this file, folder or glob in place of the package directories, a relative path read from the working directory; repeat for more', collect, [])
+    .option('--config-file <path>', 'Code Analyzer config for this run, in place of code-analyzer.yml, a relative path read from the working directory; it goes through the same safety check')
     .option('--pr-comment', 'With --gate: post the summary as one PR comment, updated per run (GitHub, GitLab, Azure DevOps, Bitbucket)')
     .option('--json', 'Emit structured JSON to stdout (only honoured with --api67 / --test-hints / --apexguru / --gate)')
     .action(async (options) => {
@@ -329,15 +336,12 @@ export function registerQualityCommand(program) {
       try {
         const config = await loadConfig();
         const projectRoot = config._projectRoot;
+        const threshold = plainRunThreshold(config, options);
+        const analyzerEnv = analyzerRunEnv(config, options);
 
         print.header('Quality Analysis');
 
         let qualityOutput = '';
-
-        const analyzerEnv = {
-          ...(options.includeFixes ? { SFDT_ANALYZER_INCLUDE_FIXES: 'true' } : {}),
-          ...(options.outputFile ? { SFDT_ANALYZER_OUTPUT_FILE: options.outputFile } : {}),
-        };
 
         const runAnalyzer = async (scriptPath, label, extraEnv = {}) => {
           print.info(`Running ${label}...`);
@@ -370,7 +374,17 @@ export function registerQualityCommand(program) {
           }
         };
 
-        await runAnalyzer('quality/code-analyzer.sh', 'Code Analyzer', analyzerEnv);
+        const started = Date.now();
+        const analyzerOutput = await runAnalyzer('quality/code-analyzer.sh', 'Code Analyzer', analyzerEnv);
+        const scan = readQualityScan(analyzerOutput);
+        const failure = thresholdFailure(scan, threshold);
+        const stored = await storeQualityScan(config, scan, { exitCode: failure ? 1 : 0, durationMs: Date.now() - started });
+        if (!stored) print.warning('The Code Analyzer result could not be stored for the dashboard.');
+        if (scan.status !== 'SKIPPED') print.info(severitySummary(scan));
+        if (failure) {
+          print.error(`Quality check failed: ${failure}`);
+          process.exitCode = 1;
+        }
 
         // GUARD(test: test/commands/quality.test.js::a skipped ApexGuru is loud but does not change the exit code): ApexGuru is advisory
         if (!options.skipApexguru) {

@@ -33,7 +33,6 @@ import {
   selectAnnotatedTests,
   scanTestClassSources,
   checkTestForHints,
-  runTestForHintsCheck,
   buildSmartDeployArgs,
   prepareSmartDeploy,
   RELEVANT_TESTS_BETA_API,

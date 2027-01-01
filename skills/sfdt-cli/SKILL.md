@@ -45,7 +45,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 
 | Command | What it does |
 |---------|-------------|
-| `sfdt test [--logic] [--class-names <list>]` | Run Apex tests (`--logic`: unified Apex + Flow tests) |
+| `sfdt test [--logic] [--class-names <list>] [--suite-names <list>] [--tests <list>]` | Run Apex tests (`--logic`: unified Apex + Flow tests) |
 | `sfdt coverage [--org <alias>] [--threshold <pct>]` | Org-wide + per-class coverage; non-zero exit below threshold |
 | `sfdt quality [--all] [--fix-plan] [--include-fixes]` | Code Analyzer (`--all` is the same as the default); optional AI fix plan |
 | `sfdt review [--base <branch>]` | AI-powered code review of branch diff |
@@ -73,7 +73,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 | `sfdt init [--org <alias>] [--yes] [--force] [--no-ai]` | Initialize `.sfdt/` config. Without a terminal pass `--org <alias>` or `--yes`; an existing config is kept unless `--force` |
 | `sfdt config get\|set <key> [value]` | Read/write config with dot notation |
 | `sfdt docs generate [--ai] [--roles [list]]` | Generate project docs (objects/Apex/flows/LWC) + ER diagram |
-| `sfdt data list\|export\|import <set>` | Named data sets over `sf data export tree` and `sf data import tree` for sandbox/scratch seeding |
+| `sfdt data list\|export\|import <set>` | Named data sets over `sf data export tree` and `sf data import tree` for sandbox/scratch seeding; `export` of a `bulk.json` set writes CSV over `sf data export bulk` |
 | `sfdt scratch create\|delete\|list\|pool` | Scratch org lifecycle and pre-created org pooling |
 | `sfdt notify <event> [--message <msg>]` | Notifications (Slack, Teams, Google Chat, webhook, Loki, email) |
 | `sfdt pr comment [--type audit\|monitor]` | Post snapshots/results as PR comments (via `gh`) |

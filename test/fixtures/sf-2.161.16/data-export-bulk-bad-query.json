@@ -1,0 +1,14 @@
+{
+  "name": "API_ERROR",
+  "message": "\nSELECT Nope FROM Account\n       ^\nERROR at Row:1:Column:8\nNo such column 'Nope' on entity 'Account'. If you are attempting to use a custom field, be sure to append the '__c' after the custom field name. Please reference your WSDL or the describe call for the appropriate names.",
+  "exitCode": 1,
+  "context": "DataExportBulk",
+  "data": {
+    "errorCode": "API_ERROR",
+    "message": "\nSELECT Nope FROM Account\n       ^\nERROR at Row:1:Column:8\nNo such column 'Nope' on entity 'Account'. If you are attempting to use a custom field, be sure to append the '__c' after the custom field name. Please reference your WSDL or the describe call for the appropriate names."
+  },
+  "warnings": [],
+  "code": "1",
+  "status": 1,
+  "commandName": "DataExportBulk"
+}

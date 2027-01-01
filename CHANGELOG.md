@@ -7,7 +7,108 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Trace flags for an Apex class or trigger** (U124): `sfdt apex trace start --class <name>` or `--trigger <name>`,
+  and the same on `trace stop` and in the MCP tool `sfdt_apex_trace` (`class`, `trigger`). Such a flag sets the log
+  levels of that code; a user trace flag is still needed to get a log.
+
+- **`sfdt apex run --debug-level` and `--category-level`** (U123, U166): both are passed to `sf apex run`, so the
+  caller decides what the returned debug log holds. `--category-level` can be repeated; the two exclude each
+  other. The MCP tool `sfdt_apex_run` takes `debugLevel` and `categoryLevels`. An active trace flag of the user
+  wins over both.
+
+- **`sfdt apex capture -- <command>`** (G21): runs a command under a user trace flag and saves the Apex debug logs
+  that user produced meanwhile under `<logDir>/apex-capture/`, readable by the owner only, with a governor-limit
+  summary. The flag sfdt created is deleted when the command ends, also when it fails and after Ctrl+C, `SIGTERM`,
+  `SIGHUP` or `SIGQUIT`; an active flag of the user is used and left alone. The exit code is the command's, and
+  with `--json` stdout holds only the envelope. `docs/USAGE.md` says when a flag can be left and how to delete it.
+  There is no MCP tool for it. The agent plugin's confirmation hook asks about a `sfdt apex capture` that runs
+  `sfdt deploy`, `rollback` or `release`. `docs/MCP.md` says how to add Certinia's `@certinia/apex-log-mcp` for
+  log analysis; the plugin does not start it.
+
+- **`sfdt data export` for a bulk data set** (U127): an operation in `bulk.json` can carry a `query`, and
+  `sfdt data export <set>` writes its records as CSV to the operation's `file` through `sf data export bulk`.
+  `--wait <minutes>` (default `data.bulk.waitMinutes`, 10) and the `wait` input of the MCP tool `sfdt_data_export`
+  set how long each job may take. An export that does not finish in that time is an error that names the job,
+  with exit code 1; sf writes to `<file>.partial`, which replaces the file only after a complete export. Tree
+  data sets are exported as before.
+
+- **Scratch orgs from a Dev Hub, an edition, a snapshot, another org's shape or a release** (U128, V15):
+  `sfdt scratch create` and `sfdt scratch pool fill` take `--target-dev-hub`, `--edition`, `--snapshot`,
+  `--source-org` and `--release` and pass them to `sf org create scratch`. Each defaults to a new key under
+  `scratch` in `.sfdt/config.json` (`targetDevHub`, `edition`, `snapshot`, `sourceOrg`, `release`); a flag wins,
+  and one of `--edition`, `--snapshot` and `--source-org` leaves the config values of all three out. With one
+  of these three, a definition file that is not there is left out instead of failing the create.
+
+- **`sfdt test --suite-names`, `--tests` and `--test-level` for the Apex runner** (U078): run named test suites,
+  single methods (`Class.method`) or a whole-org level for one run. Configured `testConfig.suites` now run when
+  no classes are configured; with both, the classes run and the run says that the suites were not used. Two of
+  `--class-names`, `--suite-names` and `--tests` together, or one of them with a whole-org `--test-level`, are
+  refused instead of one being dropped.
+- **Coverage of the run against `testConfig.coverageThreshold`** (U081): `sfdt test` warns when the coverage of
+  the run is below the threshold, and `--json` reports it as `coverage.threshold` and `coverage.belowThreshold`.
+  The run does not fail on it.
+
+- **`sfdt quality` prints a severity summary, stores its result and can fail on a threshold** (U088): the plain
+  run prints the violations per severity and writes `logs/quality-latest.json` (with an archive copy and a row
+  in the run history), which the dashboard and `sfdt_quality` read. `--severity-threshold <n>`, or the new config
+  key `quality.severityThreshold` (off by default), makes the run exit 1 on a violation of that severity or
+  worse, and when the scan did not run. `--severity-threshold 0` turns the threshold of the config off for
+  one run. `--gate` keeps its own default and does not read the key.
+- **`sfdt quality --rule-selector`, `--target` and `--config-file`** (U091), handed to `sf code-analyzer run`.
+  A relative `--target` or `--config-file` is read from the working directory, also in a subfolder of the
+  project. `--config-file` goes through the same safety check as `code-analyzer.yml`, and the relative paths
+  inside it are read from the project root. The MCP tool `sfdt_quality` takes
+  `ruleSelector` and `severityThreshold`.
+
+### Deprecated
+
+- **`scripts/ops/smoke.sh`**: `sfdt smoke` no longer runs it. The script still works when called directly and
+  prints a notice on stderr; it will be removed in a later release. Call `sfdt smoke` instead.
+
 ### Changed
+
+- **User trace flags go through `sf apex trace`** (U122, U165, V14, V19): `sfdt apex trace start`, `list` and
+  `stop`, and the MCP tools on top of them, call `sf apex trace create`, `list` and `delete`. A Salesforce CLI that
+  answers that the command does not exist (older than 2.153.5) gets the Tooling API calls used until now; any
+  other failure is reported as it is. Output and JSON fields are the same, `startDate` and `expirationDate`
+  included; the result of `trace start` also names its `logType`.
+
+- **Installed packages are read with `sf package installed list`** (U118, V13): `sfdt packages list` and
+  `sfdt packages compare`, and the MCP tools and dashboard on top of them, no longer send their own Tooling
+  query. Rows, their order and the output are the same. Output of the Salesforce CLI that holds no list is an
+  error, not an org without packages.
+
+- **`sfdt quality` scans every package directory** (U091), not only the default source path. A package directory
+  that does not exist is named and left out. A scan in which no engine ran, such as one with a rule selector
+  that matches no rule, is SKIPPED and not a clean result. A Code Analyzer run that exits non-zero and wrote its
+  results is read as a scan with violations; it was read as skipped.
+- **`sfdt quality --test-hints` uses the PMD rule `ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation`** of
+  Code Analyzer (U090). sfdt's own scanner runs when Code Analyzer is not installed, its config is refused, the
+  run fails, the engine of the rule did not run (an `UninstantiableEngineError` or `UnexpectedEngineError` in
+  the result, for example when no Java is found) or it does not have the rule. The output says which one ran;
+  `--json` adds `scanner` and `scannerNote` to the fields it had.
+- **The ApexGuru check runs through Code Analyzer** (U089): `sf code-analyzer run --rule-selector apexguru
+  --target-org <org>`, with a time limit of five minutes, in place of sfdt's own REST calls. The snapshot
+  (`logs/apexguru-latest.json`), `--json`, `--apexguru`, `--skip-apexguru`, the limit of ten classes and "advisory,
+  never changes the exit code" are as before. It needs Code Analyzer v5 to be installed and never installs it; a
+  check that did not scan is `skipped`, never clean. A finding's `type` is now the name of the Code Analyzer rule,
+  and the `degraded` list of classes that could not be analysed is gone: one run scans all the classes or none.
+- **`sfdt smoke` runs the test engine of `sfdt test`** (U040) with `smokeTests.testClasses` and then checks
+  `deployment.keyClasses`, in place of its own `sf apex run test` call in `scripts/ops/smoke.sh`. The `[PASS]`
+  and `[FAIL]` lines, `--org`, `--dry-run`, `SFDT_SMOKE_TESTS`, the wait of 30 minutes for the tests and the
+  exit codes are as before. A smoke run now also writes a result file to `logs/smoke/test-results/` and a row
+  to the run history. It writes nothing to `logs/test-results/`, so it does not become the latest Apex test
+  run of `sfdt pr comment`, the quality gate, the dashboard or the VS Code extension.
+- **A smoke run that tested nothing says SKIPPED** (U039): with no smoke classes and no terminal, `sfdt smoke`
+  printed "ALL PASSED". It now prints `SMOKE TESTS: SKIPPED` and records the run as skipped. The exit code is
+  still 0, and the key-class check still runs and can fail.
+- **`sfdt test` makes one `sf apex run test` call** (U077) instead of three concurrent batches whose results it
+  merged. A run writes one result file and ends with the result as one line of JSON, as the whole-org run did.
+  `sf` also writes its own files (JUnit XML, result and coverage JSON, the run id) to
+  `logs/test-results/run_<timestamp>/`. A run in which no test passed or failed now fails for a whole-org level
+  too. `SFDT_PARALLEL_DELAY` and `testConfig.parallelDelay` are no longer used.
 
 - Updated `js-yaml` to 5. A `code-analyzer.yml` that uses `!!binary`, `!!set` or a list or object as a key is now
   refused as one that could not be read. Other files are read as before, also an empty one and merge keys (`<<`).
