@@ -16,7 +16,8 @@ chooses. Tool descriptions cost tokens in every conversation.
   of the launch, never of one request.
 - **`projectRoot` stays optional** on every tool, because older setups start the server in a project and never send it.
 - **Tools with two or more inputs, an enum or an array carry examples**, because the schema alone does not show how the inputs are
-  combined. Tools with one simple input carry none: the examples would cost tokens and add nothing.
+  combined. Tools with one simple input carry none: the examples would cost tokens and add nothing. `projectRoot` does not count
+  as an input here, because every tool takes it to choose the project.
 - **Validation runs `sfdt deploy` with `SFDT_DRY_RUN=true`**, which makes the script run `sf project deploy validate`. The
   `--dry-run` flag of the CLI only prints the plan, so it validates nothing and returns no job id.
 

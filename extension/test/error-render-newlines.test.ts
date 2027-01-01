@@ -466,8 +466,6 @@ describe('a rendered Salesforce error keeps its newlines', () => {
       expect(rendersAnErrorValue(live.split('=').slice(1).join('=')), live).toBe(true);
     }
 
-    // …and the four interpolated ones are exactly what the old suppressor
-    // called fixed copy. This is the assertion that keeps it from coming back.
     for (const live of [
       'p.textContent = `Could not save: ${err instanceof Error ? err.message : String(err)}`;',
       'p.textContent = `${err}`;',
@@ -479,16 +477,10 @@ describe('a rendered Salesforce error keeps its newlines', () => {
   });
 
   it('drops the prose inside a string but keeps what it interpolates', () => {
-    // `dynamicParts()` is what makes the check above structural rather than a
-    // pattern that has to guess where a literal ends.
-    // Length- and newline-preserving, so it can be run over a whole file
-    // without moving a single offset — assert on what SURVIVES, not on shape.
     expect(identifiersIn(dynamicParts("'nothing here'"))).toEqual([]);
     expect(identifiersIn(dynamicParts('`plain words only`'))).toEqual([]);
     expect(dynamicParts("'abcd'")).toHaveLength(6);
     expect(dynamicParts('`a ${err.message} b`')).toContain('err.message');
-    // A `X = …` written inside a string literal is not a binding — the Python
-    // code template in features/soql-runner.ts contains `query = """`.
     expect(identifiersIn(dynamicParts('const py = `\\nquery = """\\n`;'))).toEqual(['const', 'py']);
     expect(
       rendersAnErrorValue(

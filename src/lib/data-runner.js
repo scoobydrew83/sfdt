@@ -616,15 +616,14 @@ export async function writeMappedCsv(srcPath, destPath, fieldMap, { root = path.
       pending += chunk;
       const nl = pending.indexOf('\n');
       if (nl === -1) {
-        // A CSV header this long is not a header. Bail rather than buffer a
-        // whole headerless file into memory.
+        // GUARD(test: test/lib/data-runner-bulk.test.js::rejects a file with no header row in the first megabyte): a file without line breaks would be held in memory whole
         if (pending.length > 1_000_000) {
           fail(new Error(`${srcPath}: no header row found in the first 1 MB — is this a CSV?`));
         }
         return;
       }
       let line = pending.slice(0, nl);
-      const rest = pending.slice(nl); // keeps the newline
+      const rest = pending.slice(nl);
       const carriage = line.endsWith('\r');
       if (carriage) line = line.slice(0, -1);
       header = mapCsvHeader(line, fieldMap);
@@ -637,8 +636,7 @@ export async function writeMappedCsv(srcPath, destPath, fieldMap, { root = path.
     out.on('error', fail);
 
     src.on('end', () => {
-      // A file with no trailing newline at all is a header-only CSV: still valid
-      // input (zero records), and the header must still be mapped.
+      // GUARD(test: test/lib/data-runner-bulk.test.js::handles a header-only CSV with no trailing newline): the only line would be dropped without being mapped
       if (!header && pending.length > 0) {
         header = mapCsvHeader(pending, fieldMap);
         out.write(header.line);

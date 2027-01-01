@@ -41,6 +41,17 @@ describe('agent context from the command catalog', () => {
     expect(all.filter((n) => !backed.includes(n))).toEqual([]);
   });
 
+  it('titles the toolset of a category it does not know by its id', () => {
+    const [known, added] = buildToolsets({
+      commands: [
+        { id: 'later', docsCategory: 'added-later', mcpTools: [{ name: 'sfdt_later' }] },
+        { id: 'deploy', docsCategory: 'core', mcpTools: [{ name: 'sfdt_deploy' }] },
+      ],
+    });
+    expect(known.id).toBe('core');
+    expect(added).toMatchObject({ id: 'added-later', title: 'added-later' });
+  });
+
   it('G14: each toolset skill has a name and description and drives sfdt --json through the shell', () => {
     for (const toolset of buildToolsets(CATALOG)) {
       const text = renderToolsetSkill(toolset);

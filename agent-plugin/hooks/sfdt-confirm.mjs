@@ -125,7 +125,7 @@ function firstWordAfter(text, start, test, tick = noClock) {
   for (let found = starts.exec(text); found; found = starts.exec(text)) {
     let at = starts.lastIndex;
     word.lastIndex = at;
-    at += word.exec(text)[0].length; // the rest of the word the match is in
+    at += word.exec(text)[0].length;
     for (;;) {
       if ((++passed & 255) === 0) tick();
       blank.lastIndex = at;
@@ -139,7 +139,8 @@ function firstWordAfter(text, start, test, tick = noClock) {
       }
       at += gap[0].length + next.length;
     }
-    starts.lastIndex = Math.max(starts.lastIndex, at); // a match among the flags passed over would end at the same word
+    // GUARD(test: test/agent-plugin.test.js::G04: answers a long, odd command in time): looking again at each flag already passed takes quadratic time
+    starts.lastIndex = Math.max(starts.lastIndex, at);
   }
   return false;
 }
@@ -147,33 +148,24 @@ function firstWordAfter(text, start, test, tick = noClock) {
 /** Is there an sfdt whose subcommand the shell fills in (`sfdt $CMD`, `sfdt dep*`, `sfdt --json "$@"`)? */
 const unreadableSubcommand = (text, tick) => firstWordAfter(text, SFDT, (next) => EXPANSION.test(next), tick);
 
-// The characters of a plain single call: letters, digits and _ @ % + = : , . / -
-// in words separated by spaces or tabs. No quote, no backslash, no "$", no
-// ";", "&", "|", "<", ">", "(", ")", "{", "}", "[", "]", "*", "?", "!", "#",
-// "~", "^", no backquote, no line break inside.
 const PLAIN_WORD = '[A-Za-z0-9_@%+=:,./-]+';
 const PLAIN = new RegExp(`^${PLAIN_WORD}(?:[ \\t]+${PLAIN_WORD})*$`);
 const PLAIN_ELEMENT = new RegExp(`^${PLAIN_WORD}$`);
 
-// Words that run package.json scripts by name.
 const RUNNER_NAMES = [
   'npm', 'pnpm', 'yarn', 'bun', 'npx', 'pnpx', 'bunx', 'corepack', 'deno',
   'run-s', 'run-p', 'npm-run-all', 'npm-run-all2', 'concurrently', 'conc', 'turbo', 'nx', 'lerna',
 ];
-// ... and `node --run <script>`.
 const RUNNER = new RegExp(`(?<![${WORD}])(?:${RUNNER_NAMES.join('|')})(?![${WORD}])|(?<![${WORD}-])--run(?![${WORD}-])`);
-// Words that hand arguments this hook cannot see to the command after them.
 const FEEDER = /(?<![\w.-])(?:xargs|parallel)(?![\w.-])/;
-// Words that run a file as a program, or a pattern of files.
 const INTERPRETER = new RegExp(
   '(?<![\\w.-])(?:bash|sh|zsh|dash|ksh|mksh|fish|csh|tcsh|source|exec|eval|xargs|parallel|make|gmake|' +
     'node|nodejs|deno|bun|tsx|ts-node|python|python3|ruby|perl|php|pwsh|powershell)(?![\\w.-])|(?<![^\\s;&|(])\\.(?=\\s)',
 );
 const MAKE = /(?<![\w.-])g?make(?![\w.-])/;
 const MAKEFILES = ['Makefile', 'makefile', 'GNUmakefile'];
-// A file whose words are looked up in turn: it starts with "#!", or is named like a shell script or a Makefile.
 const SCRIPT_NAME = /(?:\.(?:sh|bash|zsh|ksh|command|mk)|(?:^|[\\/])(?:GNUmakefile|[Mm]akefile))$/;
-// Never touched, whatever names them.
+// GUARD(test: test/agent-plugin-guards.test.js::never looks at a path under /proc, /sys or /dev): looking at a device or a process file can hang the hook
 const PSEUDO = /^\/(?:proc|sys|dev)(?:\/|$)/;
 
 /**
@@ -182,11 +174,11 @@ const PSEUDO = /^\/(?:proc|sys|dev)(?:\/|$)/;
  */
 function variableSpans(word) {
   const spans = [];
-  let close = -1; // the first "}" at or after the place last looked from; -2 when there is none to the end
+  let close = -1;
   for (let i = word.indexOf('$'); i !== -1; i = word.indexOf('$', i)) {
-    const next = word.charCodeAt(i + 1); // NaN at the end of the word
+    const next = word.charCodeAt(i + 1);
     let end = 0;
-    if (next === 123 /* { */) {
+    if (next === 123) {
       if (close !== -2 && close < i + 2) {
         close = word.indexOf('}', i + 2);
         if (close === -1) close = -2;
@@ -217,7 +209,6 @@ function withoutVariables(word) {
   }
   return out + word.slice(from);
 }
-// Words after which the next word is the file or the code that runs: the interpreter words, and find's -exec.
 const LAUNCHER = new RegExp(`${INTERPRETER.source}|(?<![\\w.-])-(?:exec|execdir|ok|okdir)(?![\\w.-])`);
 
 /**
@@ -225,7 +216,8 @@ const LAUNCHER = new RegExp(`${INTERPRETER.source}|(?<![\\w.-])-(?:exec|execdir|
  * `{}`). A word longer than LIMITS.wordLength counts as one.
  */
 function unnamed(raw) {
-  if (raw.length > LIMITS.wordLength) return true; // too long to look at: it may be anything
+  // GUARD(test: test/agent-plugin-guards.test.js::reads the files nearby when the program is a word too long to look at): an overlong word may stand for any program
+  if (raw.length > LIMITS.wordLength) return true;
   const word = raw.replace(/['"\\]/g, '');
   if (word.includes('$(') || word.includes('`')) return true;
   if (!word.includes('$') && !word.includes('{}')) return false;
@@ -595,9 +587,8 @@ function wordsOf(text, add, tick = noClock) {
   tick();
   for (const piece of second.split(SECOND_CUT)) {
     const word = piece.includes('\\') ? piece.replaceAll('\\', '') : piece;
-    // Left out: nothing but dots and slashes, which is what this cut leaves of `"$DIR"/` (the root directory would be
-    // searched); and a piece with "*" or "?", because part of a pattern (`**/` of `**/{aura,lwc}/**/*.js`) is not
-    // the pattern the shell sees and matches far more.
+    // GUARD(test: test/agent-plugin.test.js::G04: round 8: a word is tried without its variables unless only dots and slashes are left): "$DIR"/ would leave "/" and search the root directory
+    // GUARD(test: test/agent-plugin.test.js::G04: the hook does not catch): a cut piece of a pattern matches far more than the pattern
     if (!/^[./]*$/.test(word) && !/[*?]/.test(word)) add(word);
   }
 }
@@ -607,7 +598,7 @@ function pathForms(word) {
   const forms = new Set([word]);
   if (word.includes('$')) {
     const bare = withoutVariables(word);
-    // What is left of `$DIR/` is "/": not tried, or every word would be looked up in the root directory.
+    // GUARD(test: test/agent-plugin.test.js::G04: round 8: a word is tried without its variables unless only dots and slashes are left): $DIR/ would leave "/" and look up every word there
     if (bare && !/^[./]+$/.test(bare)) forms.add(bare);
   }
   for (const f of [...forms]) {
@@ -643,10 +634,9 @@ function inspect(command, startDir, deadline, plain) {
     if (Date.now() > deadline) throw new Ask(`the hook could not read the command within ${LIMITS.milliseconds} milliseconds`);
   };
   tick();
-  // Backslash-newline joins two lines; the shell drops a zero byte.
+  // GUARD(test: test/agent-plugin.test.js::G04: asks before the plain call): a zero byte or a continued line would split a gated word
   const text = command.replaceAll('\0', '').replace(/\\\r?\n/g, '');
 
-  // Rule 3: the command itself.
   const call = plain ? plainSfdtCall(text) : null;
   if (call?.gated) return `the command runs \`sfdt ${call.gated}\`, which ${EFFECTS[call.gated]}`;
   // GUARD(test: test/agent-plugin.test.js::G04: round 5, failure 1, a file named sfdt that mentions both words: asks before): a program written as a path need not be sfdt

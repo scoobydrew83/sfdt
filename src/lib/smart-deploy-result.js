@@ -461,7 +461,6 @@ export function smartDeployOutcome({
     delCount: prep?.delCount ?? 0,
     overwriteProtected: prep?.removed?.length ?? 0,
     unmapped: prep?.unknown?.length ?? 0,
-    // Removed components that are not deleted, each with the reason.
     notDeleted: prep?.notDeleted ?? [],
     testLevel: prep?.testLevel ?? null,
     tests: prep?.tests ?? [],
@@ -470,8 +469,6 @@ export function smartDeployOutcome({
     jobId,
     sfStatus: sf?.sfStatus ?? null,
     failure: failure ?? (gateFailed ? advisories?.message ?? null : null) ?? agents?.failure ?? null,
-    // What sf reported, read from its JSON; `report` is the same as the lines a
-    // human run prints (the VS Code results show these).
     details,
     report: smartDeployDetailLines({ details, validation, ok, sfStatus: sf?.sfStatus ?? null, jobId, org, cwd }),
     quickDeploy: quickDeployFor({ validation, ok, gateFailed, production: !!isProd, testLevel: prep?.testLevel, jobId, org }),
