@@ -189,3 +189,5 @@
 {"type":"verdict","timestamp":"2026-12-31T23:24:36.260Z","status":"fail","summary":{"phase":"X2 Thin wraps over the Salesforce CLI","verdict":"FAIL","criteriaCount":3}}
 {"type":"verdict","timestamp":"2026-12-31T23:29:53.070Z","status":"fail","summary":{"phase":"X2 Thin wraps over the Salesforce CLI","verdict":"FAIL","criteriaCount":2}}
 {"type":"verdict","timestamp":"2026-12-31T23:39:52.564Z","status":"pass","summary":{"phase":"X2 Thin wraps over the Salesforce CLI","verdict":"PASS","criteriaCount":1}}
+{"type":"verdict","timestamp":"2027-01-01T03:24:15.731Z","status":"fail","summary":{"phase":"X18 (G15, FEATURES.json F-X18)","verdict":"FAIL","criteriaCount":1}}
+{"type":"verdict","timestamp":"2027-01-01T03:24:15.790Z","status":"pass","summary":{"phase":"X18 (G15, FEATURES.json F-X18)","verdict":"PASS","criteriaCount":1}}
