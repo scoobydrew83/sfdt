@@ -2,6 +2,7 @@
 """Comment inventory + ratchet. Usage: comment_ratchet.py inventory|baseline|check [paths...]"""
 import glob, json, os, re, subprocess, sys
 C_LIKE = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".cs", ".cls", ".trigger", ".java", ".go", ".rs", ".swift", ".kt", ".c", ".h", ".cpp", ".css", ".scss"}
+JS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
 HASH = {".py", ".sh", ".bash", ".rb", ".yml", ".yaml", ".toml"}
 SKIP_DIRS = {".git", "node_modules", "dist", "out", ".next", "vendor", "venv", ".venv", "__pycache__", "Library", "Packages", "generated", "__generated__", "coverage", "target", "obj", ".sfdx", ".sf"}
 BASELINE = ".comment-audit/baseline.json"
@@ -13,21 +14,37 @@ TEST_TITLE = re.compile(rf"(?:\b(?:it|test|describe)(?:\.\w+)*|[)`\]])\s*\(\s*({
 NOT_RUNNING = re.compile(rf"(?P<string>{STRING})|(?P<comment>{JS_COMMENT})|\b(?:it|test|describe)(?:\.\w+)*\.(?:skip|todo)\b(?:\.\w+)*\s*(?=[(`])")
 CALL_PART = re.compile(rf"{STRING}|{JS_COMMENT}|[()]")
 SHORTEST_PART_OF_A_TITLE = 12
+REGEX = re.compile(r"/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/")
+BEFORE_REGEX = re.compile(r"(?:^|[(,=:\[!&|?{};+*%~^]|=>|\b(?:return|typeof|case|in|of|void|delete|do|else|yield|await))\s*$")
+
+def end_of_template(text, start):
+    """Where the text of a template that goes on at `start` ends, and whether a ${ ended it."""
+    part = re.compile(r"\\[\s\S]|`|\$\{").search(text, start)
+    while part and part[0][0] == "\\": part = part.re.search(text, part.end())
+    return (part.end(), part[0] == "${") if part else (len(text), False)
 
 def scan(text, ext):
     """Yield (line, kind, body). String-aware; kind is line|block|doc."""
-    hash_style, i, n, line = ext in HASH, 0, len(text), 1
+    hash_style, js, i, n, line, braces = ext in HASH, ext in JS, 0, len(text), 1, []
     while i < n:
         c, two, three = text[i], text[i:i+2], text[i:i+3]
         if c == "\n": line += 1; i += 1; continue
         if hash_style and three in ('"""', "'''"):
             j = text.find(three, i + 3); j = n if j < 0 else j + 3
             line += text.count("\n", i, j); i = j; continue
+        if js and (c == "`" or c == "}" and braces and braces[-1] == 0):
+            if c == "}": braces.pop()
+            j, inside = end_of_template(text, i + 1)
+            if inside: braces.append(0)
+            line += text.count("\n", i, j); i = j; continue
+        if js and braces and c in "{}": braces[-1] += 1 if c == "{" else -1
+        if js and c == "/" and (regex := REGEX.match(text, i)) and BEFORE_REGEX.search(text[max(0, i - 200):i]):
+            i = regex.end(); continue
         if c in "\"'" or (c == "`" and not hash_style):
             j = i + 1
             while j < n and text[j] != c and (c == "`" or text[j] != "\n"):
                 j += 2 if text[j] == "\\" else 1
-            line += text.count("\n", i, min(j, n)); i = j + 1; continue
+            line += text.count("\n", i, min(j, n)); i = j + 1 if text[j:j+1] == c else j; continue
         if hash_style and c == "#":
             j = text.find("\n", i); j = n if j < 0 else j
             yield line, "line", text[i+1:j].strip(); i = j; continue

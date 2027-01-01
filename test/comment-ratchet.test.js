@@ -77,4 +77,29 @@ describe('comment ratchet: every GUARD leads to a test or an ADR', () => {
     write(file, '// GUARD(test: test/gone.test.js::keeps the order): the license row is lost\n');
     expect(run('check').stdout).toContain(`${file}:1: there is no test file`);
   });
+
+  it.each([
+    ['a regular expression with a quote', "const a = /['\"]/;"],
+    ['a regular expression with a backquote', 'const a = /`{3}/;'],
+    ['a regular expression with a slash in a set', "const a = /[/']/;"],
+    ['a regular expression after an arrow', "const a = (b) => /'/.test(b);"],
+    ['a regular expression after return', "const a = (b) => { return /'/.test(b); };"],
+    ['a template inside a template', "const a = `x ${b ? `it's ${c}` : ''} y`;"],
+    ['an object inside a template', "const a = `x ${f({ g: '}' })} it's`;"],
+    ['a division', 'const a = b / c; const d = e / f;'],
+    ['a closing tag with an apostrophe in the text', "const a = <p>It's a test</p>;"],
+  ])('counts a comment after %s, at its own line', (_label, code) => {
+    write('src/a.jsx', `${code}\n\n// a note\nexport {};\n`);
+    const { comments } = JSON.parse(run('inventory').stdout);
+    expect(comments).toEqual([expect.objectContaining({ file: 'src/a.jsx', line: 3, class: 'comment', text: 'a note' })]);
+  });
+
+  it.each([
+    ['a regular expression with two slashes', 'const a = /https?:\\/\\//i;'],
+    ['a regular expression for block comments', "const a = b.replace(/\\/\\*[\\s\\S]*?\\*\\//g, '');"],
+    ['an address in a template', 'const a = `https://${b}//c`;'],
+  ])('takes no part of %s for a comment', (_label, code) => {
+    write('src/a.js', `${code}\n`);
+    expect(JSON.parse(run('inventory').stdout).comments).toEqual([]);
+  });
 });
