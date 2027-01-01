@@ -1,0 +1,12 @@
+{
+  "status": 0,
+  "result": {
+    "success": true,
+    "botDeveloperName": "Third_Agent",
+    "summary": {
+      "retrieved": 0,
+      "deployed": 3
+    }
+  },
+  "warnings": []
+}

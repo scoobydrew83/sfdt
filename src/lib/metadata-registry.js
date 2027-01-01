@@ -601,6 +601,26 @@ export function readDeploySource(projectRoot, sourceDirs, members) {
   return { found, unreadable };
 }
 
+export function readDeployFiles(projectRoot, sourceDirs, members) {
+  const lib = loadSdr();
+  const registry = new lib.RegistryAccess(undefined, projectRoot);
+  const include = new lib.ComponentSet(members.map(({ type, name }) => ({ type, fullName: name })), registry);
+  const set = lib.ComponentSet.fromSource({ fsPaths: sourceDirs, include, registry });
+  return set
+    .getSourceComponents()
+    .toArray()
+    .map((component) => ({
+      type: component.type.name,
+      name: component.fullName,
+      files: [component.xml, ...component.walkContent()].filter(Boolean),
+    }));
+}
+
+export function deployReplacements() {
+  loadSdr();
+  return require('@salesforce/source-deploy-retrieve/lib/src/convert/replacements.js');
+}
+
 /**
  * True when the registry stores this file's members inside the file
  * (CustomLabels), judged from the path alone.

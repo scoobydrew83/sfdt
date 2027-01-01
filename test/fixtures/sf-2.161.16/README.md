@@ -416,3 +416,27 @@ CLI version changes or an org check runs.
   not exist: exit code 1 and an error envelope on stdout. Also seen and not kept as a file: a query
   that matches nothing gives `{ totalSize: 0, filePath }` (as in `data-export-bulk-empty.json`) and
   a file that holds the header line only.
+
+## Agentforce release step (G15)
+
+`agent-release/` holds what two scratch orgs on API 68.0 and the CLI answered while an agent was
+moved between them, scrubbed: usernames are `agent.source@example.com` and
+`agent.target@example.com`, record ids are placeholders, paths are `/project/...`, and the stack
+trace of an error was cut after its first line.
+
+- `project/`: the source of an Agent Script agent with two versions, as `sf project retrieve start`
+  wrote it: the definition, both versions and both committed bundles, and the `replacements` of
+  `sfdx-project.json` that put the agent user of the target org in place. The graph files of the
+  versions were emptied on purpose.
+- `deploy-*.json`: `sf project deploy start --json` refused by the org, each for one rule of the agent
+  checks (`deploy-definition-alone`, `deploy-version-alone`, `deploy-bundle-alone`,
+  `deploy-draft-with-definition`, `deploy-legacy-mix`, `deploy-active-version`).
+- `bot-definitions.json` and `users.json`: the two `sf data query --json` answers the checks read
+  (`BotDefinition` with its `BotVersions`, and `User`). `org-display-apiversion.json`:
+  `sf org display --json`, cut down to `apiVersion`.
+- `publish-ok.json`, `publish-not-found.json`: `sf agent publish authoring-bundle --json`.
+  `activate-ok.json`, `activate-already-active.json`, `activate-not-found.json`:
+  `sf agent activate --json`; activating the version that is already active succeeds.
+
+`command-flags.json` gained `agent:activate` and `agent:publish:authoring-bundle`, captured with
+`sf commands --json` and cut down like the other entries.

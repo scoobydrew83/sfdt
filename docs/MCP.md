@@ -262,7 +262,11 @@ Deploys a manifest, or with `smart: true` the smart delta, to the target org. It
   * `testClasses` (array of strings, optional): Apex test classes.
   * `destructiveTiming` (enum, optional): `pre` | `post` | `none` | `only`.
   * `smart` (boolean, optional), `deltaBase`, `deltaHead` (strings, optional): deploy only the metadata changed between the two refs, with smart test selection.
+  * `publishAgents`, `activateAgents` (booleans, optional, with `smart: true`): after a successful deploy, publish the changed draft agent bundles and activate the highest version deployed or published for each agent (`--publish-agents`, `--activate-agents`). Without `smart: true` the call is refused and nothing runs. `sfdt_validate` does not have them.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
+* With `smart: true`, a delta with agent metadata is checked first, in the mode of `deployment.smart.agentChecks`
+  (see [USAGE](./USAGE.md#sfdt-deploy)); the envelope carries `agents` with the checks and the published and
+  activated versions. `sfdt_validate` with `smart: true` and `sfdt_retrofit` run the same checks.
 * The overwrite guard of `sfdt deploy --smart` (see [USAGE](./USAGE.md#sfdt-deploy)) runs with `smart: true`
   and in `sfdt_retrofit`, in the mode of `deployment.smart.overwriteGuard`; no tool argument changes it.
   A validation (the default of `sfdt_retrofit`) is never stopped. In a real deploy with `block`, a changed

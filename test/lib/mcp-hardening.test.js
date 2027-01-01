@@ -212,6 +212,38 @@ describe('a tool either reads or writes', () => {
     expect(child().env.SFDT_DRY_RUN).toBe('false');
   });
 
+  it('G15: sfdt_deploy hands publishAgents and activateAgents to a confirmed smart deploy', async () => {
+    const tool = TOOLS.find((t) => t.name === 'sfdt_deploy');
+    expect(tool.inputSchema.properties.publishAgents.type).toBe('boolean');
+    expect(tool.inputSchema.properties.activateAgents.type).toBe('boolean');
+    expect(tool.inputSchema.required).toContain('confirmExecution');
+
+    await call('sfdt_deploy', { targetOrg: 'uat', smart: true, publishAgents: true, activateAgents: true, confirmExecution: true });
+    expect(child().argv).toEqual(['deploy', '--smart', '--agent', '--json', '--org', 'uat', '--publish-agents', '--activate-agents']);
+    await call('sfdt_deploy', { targetOrg: 'uat', smart: true, activateAgents: true, publishAgents: false, confirmExecution: true });
+    expect(child().argv).toEqual(['deploy', '--smart', '--agent', '--json', '--org', 'uat', '--activate-agents']);
+  });
+
+  it('G15: sfdt_deploy runs nothing for publishAgents or activateAgents without confirmExecution or without smart', async () => {
+    const unconfirmed = await call('sfdt_deploy', { targetOrg: 'uat', smart: true, publishAgents: true, activateAgents: true });
+    expect(unconfirmed.isError).toBe(true);
+    expect(unconfirmed.text).toMatch(/confirmExecution/);
+    for (const flag of ['publishAgents', 'activateAgents']) {
+      const res = await call('sfdt_deploy', { targetOrg: 'uat', [flag]: true, confirmExecution: true });
+      expect(res.isError).toBe(true);
+      expect(res.text).toContain(`${flag} needs smart: true. Nothing was run.`);
+    }
+    expect(execa).not.toHaveBeenCalled();
+  });
+
+  it('G15: sfdt_validate does not publish or activate, whatever it is handed', async () => {
+    const tool = TOOLS.find((t) => t.name === 'sfdt_validate');
+    expect(tool.inputSchema.properties.publishAgents).toBeUndefined();
+    expect(tool.inputSchema.properties.activateAgents).toBeUndefined();
+    await call('sfdt_validate', { targetOrg: 'uat', smart: true, publishAgents: true, activateAgents: true });
+    expect(child().argv).toEqual(['deploy', '--smart', '--agent', '--json', '--dry-run', '--org', 'uat']);
+  });
+
   it('U156: sfdt_validate takes over the smart validation and never deploys', async () => {
     await call('sfdt_validate', { targetOrg: 'uat', smart: true, deltaBase: 'main', deltaHead: 'HEAD' });
     expect(child().argv).toEqual(['deploy', '--smart', '--agent', '--json', '--dry-run', '--org', 'uat', '--delta-base', 'main', '--delta-head', 'HEAD']);

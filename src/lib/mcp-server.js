@@ -211,6 +211,8 @@ export const TOOLS = [
         smart: { type: 'boolean', description: 'Smart delta deploy: only metadata changed between deltaBase and deltaHead, with smart test selection.' },
         deltaBase: { type: 'string', description: 'Base git ref for smart delta (default: config or "main").' },
         deltaHead: { type: 'string', description: 'Head git ref for smart delta (default: HEAD).' },
+        publishAgents: { type: 'boolean', description: 'With smart=true: after a successful deploy, publish each changed draft AiAuthoringBundle of the delta. A publish creates a new agent version.' },
+        activateAgents: { type: 'boolean', description: 'With smart=true: after a successful deploy, activate the highest version deployed or published for each agent of the delta. The version that was live is deactivated.' },
         confirmExecution: { type: 'boolean', description: 'Must be set to true to acknowledge safety and execute.' }
       },
       required: ['targetOrg', 'confirmExecution']
@@ -1181,6 +1183,8 @@ function smartDeployArgs(args, { validate = false } = {}) {
   if (args.targetOrg) cliArgs.push('--org', args.targetOrg);
   if (args.deltaBase) cliArgs.push('--delta-base', args.deltaBase);
   if (args.deltaHead) cliArgs.push('--delta-head', args.deltaHead);
+  if (!validate && args.publishAgents) cliArgs.push('--publish-agents');
+  if (!validate && args.activateAgents) cliArgs.push('--activate-agents');
   return cliArgs;
 }
 
@@ -1976,6 +1980,8 @@ export class SfdtMcpServer {
           throw new Error('A deployment is a potentially destructive action. Pass confirmExecution: true (or call sfdt_validate to validate only).');
         }
 
+        const agentFlag = ['publishAgents', 'activateAgents'].find((flag) => args[flag] && !args.smart);
+        if (agentFlag) throw new Error(`${agentFlag} needs smart: true. Nothing was run.`);
         if (args.smart) return this.#runEnvelope(smartDeployArgs(args));
 
         const env = {

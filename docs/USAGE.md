@@ -291,7 +291,9 @@ sfdt deploy --smart --ai-fix                     # analyse failures with the edi
 | `--ai-fix` | On failure, analyse the deploy errors via the editable `deploy-error` prompt |
 | `--agent` | Run a non-interactive AI session for the deploy |
 | `--overwrite-guard <mode>` | `off`, `warn` or `block`: what to do when the org copy of a delta member changed since the last recorded sync (overrides `deployment.smart.overwriteGuard`; default `warn`) |
-| `--json` | Print the outcome as one sf-style JSON envelope on stdout (progress lines go to stderr): `validation`, `ok`, `org`, `production`, `base`, `head`, `noChanges`, `addCount`, `delCount`, `overwriteProtected`, `unmapped`, `notDeleted` (the removed components that are not deleted, each with its reason; see [sfdt manifest](#sfdt-manifest)), `testLevel`, `tests`, `testReason`, `sfCommand`, `jobId`, `sfStatus`, `failure`, for a run that reads its [deploy advisories](#deploy-advisories) also `salesforceOk`, `advisoryGate` (`null` unless the gate failed) and `advisories` (`code` and `message` of each, `null` when they could not be read), `details` (`null` when `sf` did not run or printed no JSON object on stdout; else what `sf`'s JSON reported, each text exactly as `sf` sent it but for the two derived ones named here, and `null` for a text `sf` did not send, sent empty or sent as white space only (in four places the entry is left out instead, see the third point under [control characters](#control-characters-in-what-sf-reports)): `errorMessage`, `files` (every file that did not fail, none left out: `state` (`null` when `sf` sent none), `type`, `name`, and `path`), `componentFailures` (`type`, `name`, `problem`, `problemType`, `line`, `column`; when `sf` sent no failure in `details.componentFailures` the failures are read from its failed `files`, and then `problem` is derived from `sf`'s `error` as that third point says, and `error` holds that text as sent), `testFailures` (`name` is derived, the class and the method joined by a dot, the one of the two `sf` sent when it sent only one, `null` when it sent neither; `className`, `methodName`, `message` and `stackTrace` are as sent), `coverageWarnings`, `tests`, `operations`, `notifications`, `extensions`, `warnings`, `actions`, `deployUrl`), `report` (the lines sfdt prints for them, on stderr in a `--json` run, each as its `text` with its `level`; these and `failure` are cleaned text, see [control characters](#control-characters-in-what-sf-reports)) and `quickDeploy` (`eligible`, `reason`, `args`, `command`). A run in which the `sf` call failed is an error envelope with the same object in `data`. A run that fails before `sf` runs carries less: a failed preflight script gives `data` with only `ok`, `org` and `failure`, and an error thrown on the way (no org, a failed git command) gives an error envelope without `data`. A validation exits with the same code as without `--json` (unless `--json` itself is refused, for the missing `--agent` named at the end of this entry). A real deploy can differ: unless `sf` exited with 2 or had started a deploy job (a job that Salesforce rejects is 1), sfdt exits with 3 when the error text of the failed `sf` call matches one of its connection or sign-in patterns, and that text holds `sf`'s output only where sfdt captured it (with `--json` or `--ai-fix`), so the same failure can exit with 1 without them. The envelope's own `warnings` carries the warning that `--tag` and `--create-pr` are ignored with `--smart` (when either was passed), the lines about advisories that could not be read without a gate or a job that has not finished, and the line `The AI step of --ai-fix failed (...)` when the AI step threw an error, and the reason when the AI run of the explanation or of `--ai-deps` failed, gave no answer or was cut off (a failed AI run in the write loop, and an AI CLI that is not installed, add nothing to `warnings`; see the last point under [control characters](#control-characters-in-what-sf-reports)). Only with `--smart`; with `--ai-fix` or `--ai-deps` it needs `--agent`, so the AI runs without a terminal and stdout keeps only the envelope |
+| `--publish-agents` | After a successful deploy, publish each changed draft `AiAuthoringBundle` (see [Agent metadata](#sfdt-deploy---smart) below) |
+| `--activate-agents` | After a successful deploy, activate the highest version deployed or published for each agent of the delta |
+| `--json` | Print the outcome as one sf-style JSON envelope on stdout (progress lines go to stderr): `validation`, `ok`, `org`, `production`, `base`, `head`, `noChanges`, `addCount`, `delCount`, `overwriteProtected`, `unmapped`, `notDeleted` (the removed components that are not deleted, each with its reason; see [sfdt manifest](#sfdt-manifest)), `testLevel`, `tests`, `testReason`, `sfCommand`, `jobId`, `sfStatus`, `failure`, for a run that reads its [deploy advisories](#deploy-advisories) also `salesforceOk`, `advisoryGate` (`null` unless the gate failed) and `advisories` (`code` and `message` of each, `null` when they could not be read), `details` (`null` when `sf` did not run or printed no JSON object on stdout; else what `sf`'s JSON reported, each text exactly as `sf` sent it but for the two derived ones named here, and `null` for a text `sf` did not send, sent empty or sent as white space only (in four places the entry is left out instead, see the third point under [control characters](#control-characters-in-what-sf-reports)): `errorMessage`, `files` (every file that did not fail, none left out: `state` (`null` when `sf` sent none), `type`, `name`, and `path`), `componentFailures` (`type`, `name`, `problem`, `problemType`, `line`, `column`; when `sf` sent no failure in `details.componentFailures` the failures are read from its failed `files`, and then `problem` is derived from `sf`'s `error` as that third point says, and `error` holds that text as sent), `testFailures` (`name` is derived, the class and the method joined by a dot, the one of the two `sf` sent when it sent only one, `null` when it sent neither; `className`, `methodName`, `message` and `stackTrace` are as sent), `coverageWarnings`, `tests`, `operations`, `notifications`, `extensions`, `warnings`, `actions`, `deployUrl`), `report` (the lines sfdt prints for them, on stderr in a `--json` run, each as its `text` with its `level`; these and `failure` are cleaned text, see [control characters](#control-characters-in-what-sf-reports)) and `quickDeploy` (`eligible`, `reason`, `args`, `command`), and for a delta with agent metadata `agents` (see "Agent metadata" below). A run in which the `sf` call failed is an error envelope with the same object in `data`. A run that fails before `sf` runs carries less: a failed preflight script gives `data` with only `ok`, `org` and `failure`, and an error thrown on the way (no org, a failed git command) gives an error envelope without `data`. A validation exits with the same code as without `--json` (unless `--json` itself is refused, for the missing `--agent` named at the end of this entry). A real deploy can differ: unless `sf` exited with 2 or had started a deploy job (a job that Salesforce rejects is 1), sfdt exits with 3 when the error text of the failed `sf` call matches one of its connection or sign-in patterns, and that text holds `sf`'s output only where sfdt captured it (with `--json` or `--ai-fix`), so the same failure can exit with 1 without them. The envelope's own `warnings` carries the warning that `--tag` and `--create-pr` are ignored with `--smart` (when either was passed), the lines about advisories that could not be read without a gate or a job that has not finished, and the line `The AI step of --ai-fix failed (...)` when the AI step threw an error, and the reason when the AI run of the explanation or of `--ai-deps` failed, gave no answer or was cut off (a failed AI run in the write loop, and an AI CLI that is not installed, add nothing to `warnings`; see the last point under [control characters](#control-characters-in-what-sf-reports)). Only with `--smart`; with `--ai-fix` or `--ai-deps` it needs `--agent`, so the AI runs without a terminal and stdout keeps only the envelope |
 
 **Overwrite guard.** Salesforce's own conflict detection only works on orgs that allow source
 tracking, and production orgs never do, so a delta deploy can silently replace a change an admin
@@ -377,6 +379,64 @@ lists) or a guarded deploy in `warn` records them again.
 The guard never retrieves, deploys or deletes anything itself. It compares once, right before the
 deploy: a change made in the org while the deploy starts, or between the deploy and the moment its
 dates are read back, is not seen.
+
+**Agent metadata (API 68).** When the delta adds or changes an `AiAgentDefinition`, an
+`AiAgentDefinitionVersion` or an `AiAuthoringBundle`, the smart path checks it before `sf` deploys or
+validates. A delta without these types is not checked, and the org is not asked anything for it. The
+checks read the project's files the way the deploy does, and ask the target org for its API version
+(`sf org display`), for the agents of the delta with their versions (`BotDefinition`) and for the
+agent users (`User`). Each problem names the component, the rule and a fix:
+
+| Rule | Problem |
+|---|---|
+| `manifest-api-version`, `org-api-version` | A definition or a version in a manifest, or for an org, below API 68.0 |
+| `definition-needs-version` | A definition of an agent that is not in the org, without one of its versions |
+| `version-needs-definition` | A version of an agent that is not in the org, without its definition |
+| `script-needs-bundle` | A version with `isScriptCompatibleAgent` without the bundle whose `<target>` names it |
+| `bundle-needs-version` | A bundle with a `<target>` whose version is neither in the delta nor in the org |
+| `draft-bundle-with-new-agent` | A bundle without a `<target>` (a draft) together with the definition of an agent that is not in the org |
+| `active-version` | A version that is active in the org |
+| `legacy-mix` | A `Bot` or `BotVersion` of an agent whose definition or version is in the same delta |
+| `agent-user` | `botUser` of a definition, or `default_agent_user` of a bundle, is not an active user of the org. Salesforce accepts such a deploy, and the agent then has no user and cannot be activated |
+| `replacement` | A replacement of `sfdx-project.json` cannot be applied to a file of the agent, for example because its environment variable is not set |
+
+The agent user is compared after the `replacements` of `sfdx-project.json`, which sfdt applies with the
+Salesforce library it ships with. So a replacement that puts the target org's agent user in place
+passes. An `EinsteinServiceAgent` definition without a `botUser` is a warning.
+
+`deployment.smart.agentChecks` in `.sfdt/config.json` sets what a problem does: `block` (the default)
+stops with exit code 1 before anything is deployed or validated, also for `--dry-run`; `warn` lists the
+problems and goes on; `off` skips the checks. A question the org did not answer is listed as not
+checked and does not stop the run; so are the rules that need the org for an agent with a namespace
+prefix, which sfdt does not look up. Two things are left alone: bundles without a definition or a
+version in a manifest below API 68.0, and the deletion of an agent.
+
+```bash
+sfdt deploy --smart --activate-agents                    # deploy, then activate the highest deployed version
+sfdt deploy --smart --publish-agents --activate-agents   # also publish changed draft bundles
+```
+
+`--publish-agents` and `--activate-agents` run after a real deploy that succeeded, and need `--smart`
+(without it sfdt stops with exit code 2 before anything runs). With `--dry-run` sfdt says what it
+would publish and activate.
+
+- `--publish-agents` runs `sf agent publish authoring-bundle --skip-retrieve` for each changed draft
+  bundle. A publish creates a new version of the agent, also when nothing changed. A draft is not
+  published when the delta holds a version or a committed bundle of the same agent. `sf` reads the
+  file as it is, without the `replacements`, and rewrites the bundle's `-meta.xml` for a moment while
+  it publishes; sfdt warns when the `default_agent_user` in the file is not an active user of the org.
+- `--activate-agents` runs `sf agent activate` for each agent of the delta, with the highest version
+  that was deployed, or the version a publish of this run created. sfdt reads that number from the
+  org; when the org shows no new version, it does not activate and the run fails.
+- When a publish or an activation fails, the exit code is 1, the message says that the metadata was
+  deployed, and the steps after it are not attempted. sfdt does not run a failed publish again.
+
+With `--json` the outcome carries `agents`: `checks` (`mode`, `blocked`, `problems`, `warnings` and
+`notChecked`, each entry with `rule`, `component`, `message` and for a problem `fix`; `null` with
+`off`), `published` (`bundle`, `agent`, `version`, `status`) and `activated` (`agent`, `version`,
+`status`). A `status` is `planned` (dry run), `published` or `activated`, `skipped`, `failed` or
+`not-attempted`, with a `reason` where there is one. `sfdt retrofit` deploys through the same path, so
+the checks run there too. To get an agent out of an org, see `--agent` of [sfdt pull](#sfdt-pull).
 
 A validation (`--dry-run`, or `SFDT_DRY_RUN=true`) runs `sf` with `--json` and reads the job id from its result (`result.id`, or else `data.deployId`, where a failed `sf project deploy validate` puts it), not from the lines `sf` prints. After a validation against production that passed with tests and returned a job id, sfdt prints the job id and the command that deploys that validated job without running its tests again:
 
@@ -1063,9 +1123,12 @@ sfdt pull --full      # everything the org lists, with the cache, and rebuild th
 sfdt pull --status    # show cache status (last pull time, component counts)
 sfdt pull --dry-run   # show what would be retrieved without retrieving
 sfdt pull --metadata ApexClass:MyClass --org uat   # only this metadata, from this org
+sfdt pull --agent My_Agent --org uat               # an agent with its versions
 ```
 
 `--metadata <Type[:Name]>` (repeatable) or `--manifest <file>` retrieves exactly that metadata with one `sf project retrieve start`, from the default org or the one named with `--org`. It overwrites the local files, and neither reads nor updates the cache. With one of them, `--json` returns the files that were written; a component the org could not give makes it an error, although `sf` itself exits 0.
+
+`--agent <Name>` retrieves an agent in the same way: its `AiAgentDefinition`, its versions (`AiAgentDefinitionVersion:<Name>#*`) and their committed bundles (`AiAuthoringBundle:<Name>_<number>`), with `--root-type-with-dependencies AiAgentDefinitionVersion`, so that `sf` also brings what the versions depend on. `--agent <Name>#<version>` asks for that one version and the bundle `<Name>_<version>`. It cannot be combined with `--metadata`, `--manifest`, `--dry-run`, `--full` or `--status`.
 
 Run in a terminal without flags, `sfdt pull` offers a menu. **Preview changes only** runs `sf project retrieve preview --target-org <org>`, which reads source tracking (it has no `--source-dir` flag). **Retrieve the package directories (no cache)** runs `sf project retrieve start --source-dir <each package directory> --target-org <org>`; it was called "Pull with verbose output" and passed a `--verbose` flag that `sf project retrieve start` does not have.
 
@@ -3619,7 +3682,8 @@ The retrofit stops before it retrieves anything when a metadata source path has 
 
 The deploy step runs the overwrite guard of `sfdt deploy --smart` against the target org, in the mode
 of `deployment.smart.overwriteGuard` (there is no flag for it here). A validate-only run is never
-stopped. With `--execute` and `block`, a changed or unverified member stops the deploy: the exit code
+stopped by the guard; the agent checks of `sfdt deploy --smart` (`deployment.smart.agentChecks`) stop
+a validation too when the retrofit holds agent metadata with a problem. With `--execute` and `block`, a changed or unverified member stops the deploy: the exit code
 is 1 and nothing is deployed, but the retrieved metadata is already committed locally. With `--json`,
 `data.deployed` is `false` then, as after any failed deploy.
 

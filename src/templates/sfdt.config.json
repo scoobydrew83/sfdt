@@ -27,7 +27,8 @@
       "downgradeTestsOnNonProd": true,
       "useRelevantTests": false,
       "assumeProd": false,
-      "overwriteGuard": "warn"
+      "overwriteGuard": "warn",
+      "agentChecks": "block"
     },
     "advisories": {
       "failOn": []

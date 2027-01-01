@@ -40,6 +40,8 @@ import {
   formatGateFailureText,
 } from '../lib/deploy-advisories.js';
 import { runScriptDeployJson } from '../lib/deploy-json.js';
+import { agentFlagsUsageError } from '../lib/agent-release-actions.js';
+import { prepareAgentRelease, finishAgentRelease, AGENT_CHECKS_BLOCKED } from '../lib/agent-release.js';
 
 /**
  * Run the preflight checks. `org` is the org of this run: the script reads it as
@@ -141,6 +143,12 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
     notDeletedReport(prep.notDeleted).forEach((line) => print.warning(line));
     if (prep.removed.length) print.info(`Overwrite-protected (skipped): ${prep.removed.length} component(s).`);
     print.info(`Test level: ${prep.testLevel}${prep.tests.length ? ` (${prep.tests.join(', ')})` : ''} — ${prep.testReason}`);
+
+    const release = await prepareAgentRelease({ config, org, prep, options });
+    if (release?.blocked) {
+      process.exitCode = 1;
+      return outcome({ ok: false, failure: AGENT_CHECKS_BLOCKED, agents: await finishAgentRelease(release, { config, org, options }) });
+    }
 
     if (options.aiDeps && config.features?.ai && (await isAiAvailable(config))) {
       print.header('AI Dependency Cleanup');
@@ -256,6 +264,10 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
     // GUARD(test: test/commands/deploy-advisories.test.js::G03: with --json the envelope agrees with the gate): reported outcome must agree with exit status
     const gated = deployOutcome(deployOk, gate);
 
+    const agents = await finishAgentRelease(release, { config, org, options, deployed: gated.ok });
+    if (agents?.failure) process.exitCode = process.exitCode || 1;
+    const runOk = gated.ok && !agents?.failure;
+
     const result = outcome({
       ok: deployOk,
       sfArgs: run.args,
@@ -263,6 +275,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
       failure: deployOk ? null : sfDeployFailureReason(sf) || 'Smart deploy failed.',
       advisories: gate,
       gated,
+      agents,
     });
     if (result.jobId) print.info(`${options.dryRun ? 'Validation' : 'Deploy'} job: ${result.jobId}`);
     if (result.quickDeploy.eligible) {
@@ -273,7 +286,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
       if (!notificationsConfigured(config)) {
         print.warning('--notify requested but no notification channels are configured — see `sfdt notify --help`.');
       } else {
-        const event = gated.ok ? 'deploy-success' : 'deploy-failure';
+        const event = runOk ? 'deploy-success' : 'deploy-failure';
         const verb = options.dryRun ? 'Validation (check-only)' : 'Smart deploy';
         const ctx = {
           org,
@@ -282,6 +295,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
             `${verb} of delta ${base}...${head}: ${prep.addCount} additive, ${prep.delCount} destructive component(s), test level ${prep.testLevel}.`,
             formatGateFailureText(gated, { validation: !!options.dryRun }),
             formatAdvisoriesText(advisories, { unread }),
+            agents?.failure,
           ].filter(Boolean).join(' '),
         };
         const results = await dispatch(event, ctx, config).catch((e) => {
@@ -295,7 +309,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
 
     const summary = {
       validation: !!options.dryRun,
-      ok: gated.ok,
+      ok: runOk,
       salesforceOk: gated.salesforceOk,
       advisoryGate: gated.advisoryGate,
       org,
@@ -429,6 +443,8 @@ export function registerDeployCommand(program) {
     .option('--tag', 'Tag the release in git (v<version>) after a successful deploy (standard manifest deploy only)')
     .option('--create-pr', 'Create a PR from the current branch to the default branch (via gh) after a successful deploy (standard manifest deploy only)')
     .option('--notify', 'Send the deploy success/failure notification through the configured channels (smart and standard manifest deploys)')
+    .option('--publish-agents', 'Smart mode: after a successful deploy, publish each changed draft AiAuthoringBundle (sf agent publish authoring-bundle --skip-retrieve)')
+    .option('--activate-agents', 'Smart mode: after a successful deploy, activate the highest version deployed or published for each agent (sf agent activate)')
     .option('--json', 'Print the outcome as one JSON envelope on stdout: with --smart the delta, test level, production flag, validation job id and quick-deploy command; without it the operation, org, job id and output of a run without prompts (not with --dry-run)')
     .action(async (options) => {
       if (options.json) {
@@ -438,6 +454,8 @@ export function registerDeployCommand(program) {
       }
       let validateOnly = false;
       try {
+        const usage = agentFlagsUsageError(options);
+        if (usage) throw usage;
         // GUARD(test: test/commands/deploy.test.js::U002: an unrecognised SFDT_DRY_RUN value stops sfdt deploy before preflight, a): bad SFDT_DRY_RUN must stop before anything runs
         const envDryRunOn = readDryRunEnv();
 
@@ -494,6 +512,8 @@ export function registerDeployCommand(program) {
 /** `sfdt deploy --json` without --smart. */
 async function runStandardDeployJson(options) {
   try {
+    const usage = agentFlagsUsageError(options);
+    if (usage) throw usage;
     const config = await loadConfig();
     emitJson(await runScriptDeployJson(config, options, standardDeployEnv(options)));
   } catch (err) {

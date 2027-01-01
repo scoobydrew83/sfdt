@@ -322,6 +322,26 @@ suite('--json envelopes of the script-backed commands', () => {
       expect(garbled.body.data.output).toBe('not json');
     }, 120_000);
 
+    it('G15: --agent with --json returns the files of the agent', () => {
+      const version = { fullName: 'Good_Agent#1', type: 'AiAgentDefinitionVersion', state: 'Created', filePath: path.join(dir, 'force-app/main/default/aiAgentDefinitionVersions/Good_Agent#1/Good_Agent#1.aiAgentDefinitionVersion-meta.xml') };
+      const { code, body } = sfdt(['pull', '--json', '--org', 'uat', '--agent', 'Good_Agent'], {
+        SF_RETRIEVE_OUT: reply({ status: 'Succeeded', success: true, files: [version] }),
+      });
+      expect(code).toBe(0);
+      expect(body.result.retrieved).toBe(1);
+      expect(body.result.files[0]).toMatchObject({ type: 'AiAgentDefinitionVersion', fullName: 'Good_Agent#1' });
+      expect(sfLog().trim()).toBe(
+        'project retrieve start --metadata AiAgentDefinition:Good_Agent --metadata AiAgentDefinitionVersion:Good_Agent#* --metadata AiAuthoringBundle:Good_Agent_[0-9]* --root-type-with-dependencies AiAgentDefinitionVersion --target-org uat --json',
+      );
+    }, 90_000);
+
+    it('G15: --agent with a name that is not an agent name is an error envelope, and sf is not run', () => {
+      const bad = sfdt(['pull', '--json', '--agent', 'Good Agent']);
+      expect(bad.code).toBe(1);
+      expect(bad.body.message).toMatch(/Not an agent name/);
+      expect(sfLog()).toBe('');
+    }, 90_000);
+
     it('G07: refuses options that do not go together, and a value that is not metadata, before sf runs', () => {
       for (const args of [
         ['--json'],

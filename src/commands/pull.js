@@ -28,10 +28,11 @@ export function registerPullCommand(program) {
     .option('--org <alias>', 'With --metadata or --manifest: org to retrieve from (default: config.defaultOrg)')
     .option('--metadata <Type[:Name]>', 'Repeatable. Retrieve this metadata, without the cache; a workflow alert or similar part comes with its whole file', (value, previous) => [...(previous ?? []), value])
     .option('--manifest <file>', 'Retrieve exactly the metadata of this package.xml, without the cache')
-    .option('--json', 'Emit structured JSON to stdout (with --metadata or --manifest)')
+    .option('--agent <Name[#version]>', 'Retrieve an agent, without the cache: its AiAgentDefinition, its versions (or the one named) and their committed AiAuthoringBundles')
+    .option('--json', 'Emit structured JSON to stdout (with --metadata, --manifest or --agent)')
     .action(async (options) => {
       try {
-        if (options.json || options.org || options.metadata || options.manifest) {
+        if (options.json || options.org || options.metadata || options.manifest || options.agent) {
           await runNamedPull(options);
           return;
         }
@@ -50,10 +51,10 @@ export function registerPullCommand(program) {
 /** `--metadata` / `--manifest`: one plain retrieve, which neither reads nor updates the cache. */
 async function runNamedPull(options) {
   const mode = ['dryRun', 'full', 'status'].find((name) => options[name]);
-  if (mode) throw new Error(`--${mode === 'dryRun' ? 'dry-run' : mode} cannot be combined with --metadata, --manifest, --org or --json.`);
+  if (mode) throw new Error(`--${mode === 'dryRun' ? 'dry-run' : mode} cannot be combined with --metadata, --manifest, --agent, --org or --json.`);
   const config = await loadConfig();
   const org = options.org ?? config.defaultOrg;
-  const selection = { metadata: options.metadata, manifest: options.manifest ? path.resolve(options.manifest) : undefined };
+  const selection = { metadata: options.metadata, manifest: options.manifest ? path.resolve(options.manifest) : undefined, agent: options.agent };
   if (options.json) {
     emitJson(await runRetrieveJson(selection, { org, projectRoot: config._projectRoot }));
     return;

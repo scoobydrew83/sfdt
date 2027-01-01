@@ -1,0 +1,128 @@
+{
+  "status": 0,
+  "result": {
+    "records": [
+      {
+        "attributes": {
+          "type": "BotDefinition",
+          "url": "/services/data/v68.0/sobjects/BotDefinition/0Xx000000000000AAA"
+        },
+        "Id": "0Xx000000000000AAA",
+        "DeveloperName": "Check_Agent",
+        "AgentType": "EinsteinServiceAgent",
+        "BotUserId": "005000000000000AAA",
+        "BotVersions": {
+          "totalSize": 1,
+          "done": true,
+          "records": [
+            {
+              "attributes": {
+                "type": "BotVersion",
+                "url": "/services/data/v68.0/sobjects/BotVersion/0X9000000000000AAA"
+              },
+              "VersionNumber": 1,
+              "Status": "Active",
+              "DeveloperName": "v1"
+            }
+          ]
+        }
+      },
+      {
+        "attributes": {
+          "type": "BotDefinition",
+          "url": "/services/data/v68.0/sobjects/BotDefinition/0Xx000000000000AAA"
+        },
+        "Id": "0Xx000000000000AAA",
+        "DeveloperName": "Good_Agent",
+        "AgentType": "EinsteinServiceAgent",
+        "BotUserId": "005000000000000AAA",
+        "BotVersions": {
+          "totalSize": 2,
+          "done": true,
+          "records": [
+            {
+              "attributes": {
+                "type": "BotVersion",
+                "url": "/services/data/v68.0/sobjects/BotVersion/0X9000000000000AAA"
+              },
+              "VersionNumber": 1,
+              "Status": "Inactive",
+              "DeveloperName": "v1"
+            },
+            {
+              "attributes": {
+                "type": "BotVersion",
+                "url": "/services/data/v68.0/sobjects/BotVersion/0X9000000000000AAA"
+              },
+              "VersionNumber": 2,
+              "Status": "Active",
+              "DeveloperName": "v2"
+            }
+          ]
+        }
+      },
+      {
+        "attributes": {
+          "type": "BotDefinition",
+          "url": "/services/data/v68.0/sobjects/BotDefinition/0Xx000000000000AAA"
+        },
+        "Id": "0Xx000000000000AAA",
+        "DeveloperName": "Draft_Agent",
+        "AgentType": "EinsteinServiceAgent",
+        "BotUserId": "005000000000000AAA",
+        "BotVersions": {
+          "totalSize": 2,
+          "done": true,
+          "records": [
+            {
+              "attributes": {
+                "type": "BotVersion",
+                "url": "/services/data/v68.0/sobjects/BotVersion/0X9000000000000AAA"
+              },
+              "VersionNumber": 1,
+              "Status": "Inactive",
+              "DeveloperName": "v1"
+            },
+            {
+              "attributes": {
+                "type": "BotVersion",
+                "url": "/services/data/v68.0/sobjects/BotVersion/0X9000000000000AAA"
+              },
+              "VersionNumber": 2,
+              "Status": "Inactive",
+              "DeveloperName": "v2"
+            }
+          ]
+        }
+      },
+      {
+        "attributes": {
+          "type": "BotDefinition",
+          "url": "/services/data/v68.0/sobjects/BotDefinition/0Xx000000000000AAA"
+        },
+        "Id": "0Xx000000000000AAA",
+        "DeveloperName": "Third_Agent",
+        "AgentType": "EinsteinServiceAgent",
+        "BotUserId": "005000000000000AAA",
+        "BotVersions": {
+          "totalSize": 1,
+          "done": true,
+          "records": [
+            {
+              "attributes": {
+                "type": "BotVersion",
+                "url": "/services/data/v68.0/sobjects/BotVersion/0X9000000000000AAA"
+              },
+              "VersionNumber": 1,
+              "Status": "Active",
+              "DeveloperName": "v1"
+            }
+          ]
+        }
+      }
+    ],
+    "totalSize": 4,
+    "done": true
+  },
+  "warnings": []
+}

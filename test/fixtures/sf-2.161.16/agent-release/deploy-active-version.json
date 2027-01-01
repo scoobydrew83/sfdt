@@ -1,0 +1,195 @@
+{
+  "status": 1,
+  "result": {
+    "checkOnly": false,
+    "completedDate": "2027-01-01T01:27:43.000Z",
+    "createdBy": "005000000000000",
+    "createdByName": "User User",
+    "createdDate": "2027-01-01T01:27:39.000Z",
+    "details": {
+      "componentFailures": [
+        {
+          "changed": false,
+          "componentType": "AiAgentDefinitionVersion",
+          "created": false,
+          "createdDate": "2027-01-01T01:27:42.000Z",
+          "deleted": false,
+          "fileName": "aiAgentDefinitionVersions/Good_Agent#1/Good_Agent#1.aiAgentDefinitionVersion-meta.xml",
+          "fullName": "Good_Agent#1",
+          "problem": "Can't edit an active bot version",
+          "problemType": "Error",
+          "success": false
+        }
+      ],
+      "componentSuccesses": [
+        {
+          "changed": true,
+          "componentType": "AiAuthoringBundle",
+          "created": false,
+          "createdDate": "2027-01-01T01:27:43.000Z",
+          "deleted": false,
+          "fileName": "aiAuthoringBundles/Good_Agent_1/Good_Agent_1.bundle-meta.xml",
+          "fullName": "Good_Agent_1",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "AiAuthoringBundle",
+          "created": false,
+          "createdDate": "2027-01-01T01:27:43.000Z",
+          "deleted": false,
+          "fileName": "aiAuthoringBundles/Good_Agent_1/Good_Agent_1.agent",
+          "fullName": "Good_Agent_1",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "AiAuthoringBundle",
+          "created": false,
+          "createdDate": "2027-01-01T01:27:43.000Z",
+          "deleted": false,
+          "fileName": "aiAuthoringBundles/Good_Agent_2/Good_Agent_2.bundle-meta.xml",
+          "fullName": "Good_Agent_2",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "AiAuthoringBundle",
+          "created": false,
+          "createdDate": "2027-01-01T01:27:43.000Z",
+          "deleted": false,
+          "fileName": "aiAuthoringBundles/Good_Agent_2/Good_Agent_2.agent",
+          "fullName": "Good_Agent_2",
+          "success": true
+        },
+        {
+          "changed": false,
+          "componentType": "AiAgentDefinition",
+          "created": false,
+          "createdDate": "2027-01-01T01:27:43.000Z",
+          "deleted": false,
+          "fileName": "aiAgents/Good_Agent.aiAgentDefinition",
+          "fullName": "Good_Agent",
+          "id": "0Xx000000000000AAA",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "AiAgentDefinitionVersion",
+          "created": false,
+          "createdDate": "2027-01-01T01:27:43.000Z",
+          "deleted": false,
+          "fileName": "aiAgentDefinitionVersions/Good_Agent#2/Good_Agent#2.aiAgentDefinitionVersion-meta.xml",
+          "fullName": "Good_Agent#2",
+          "id": "0X9000000000000AAA",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "",
+          "created": false,
+          "createdDate": "2027-01-01T01:27:43.000Z",
+          "deleted": false,
+          "fileName": "package.xml",
+          "fullName": "package.xml",
+          "success": true
+        }
+      ],
+      "runTestResult": {
+        "numFailures": 0,
+        "numTestsRun": 0,
+        "totalTime": 0,
+        "codeCoverage": [],
+        "codeCoverageWarnings": [],
+        "failures": [],
+        "flowCoverage": [],
+        "flowCoverageWarnings": [],
+        "successes": []
+      }
+    },
+    "done": true,
+    "id": "0Af000000000000AAA",
+    "ignoreWarnings": false,
+    "lastModifiedDate": "2027-01-01T01:27:43.000Z",
+    "numberComponentErrors": 1,
+    "numberComponentsDeployed": 4,
+    "numberComponentsTotal": 5,
+    "numberFiles": "19",
+    "numberTestErrors": 0,
+    "numberTestsCompleted": 0,
+    "numberTestsTotal": 0,
+    "rollbackOnError": true,
+    "runTestsEnabled": false,
+    "startDate": "2027-01-01T01:27:39.000Z",
+    "status": "Failed",
+    "success": false,
+    "zipSize": 17401,
+    "deployExtensionResults": [],
+    "files": [
+      {
+        "fullName": "Good_Agent",
+        "type": "AiAgentDefinition",
+        "state": "Unchanged",
+        "filePath": "/project/force-app/main/default/aiAgents/Good_Agent.aiAgentDefinition-meta.xml"
+      },
+      {
+        "fullName": "Good_Agent#1",
+        "type": "AiAgentDefinitionVersion",
+        "state": "Failed",
+        "problemType": "Error",
+        "filePath": "/project/force-app/main/default/aiAgentDefinitionVersions/Good_Agent#1/Good_Agent#1.aiAgentDefinitionVersion-meta.xml",
+        "error": "Can't edit an active bot version"
+      },
+      {
+        "fullName": "Good_Agent#2",
+        "type": "AiAgentDefinitionVersion",
+        "state": "Changed",
+        "filePath": "/project/force-app/main/default/aiAgentDefinitionVersions/Good_Agent#2/Good_Agent#2.aiAgentDefinitionVersion-meta.xml"
+      },
+      {
+        "fullName": "Good_Agent#2",
+        "type": "AiAgentDefinitionVersion",
+        "state": "Changed",
+        "filePath": "/project/force-app/main/default/aiAgentDefinitionVersions/Good_Agent#2/agentGraph/Good_Agent_v2_graph.json"
+      },
+      {
+        "fullName": "Good_Agent_1",
+        "type": "AiAuthoringBundle",
+        "state": "Changed",
+        "filePath": "/project/force-app/main/default/aiAuthoringBundles/Good_Agent_1/Good_Agent_1.agent"
+      },
+      {
+        "fullName": "Good_Agent_1",
+        "type": "AiAuthoringBundle",
+        "state": "Changed",
+        "filePath": "/project/force-app/main/default/aiAuthoringBundles/Good_Agent_1/Good_Agent_1.bundle-meta.xml"
+      },
+      {
+        "fullName": "Good_Agent_2",
+        "type": "AiAuthoringBundle",
+        "state": "Changed",
+        "filePath": "/project/force-app/main/default/aiAuthoringBundles/Good_Agent_2/Good_Agent_2.agent"
+      },
+      {
+        "fullName": "Good_Agent_2",
+        "type": "AiAuthoringBundle",
+        "state": "Changed",
+        "filePath": "/project/force-app/main/default/aiAuthoringBundles/Good_Agent_2/Good_Agent_2.bundle-meta.xml"
+      }
+    ],
+    "replacements": {
+      "/project/force-app/main/default/aiAgents/Good_Agent.aiAgentDefinition-meta.xml": [
+        "/agent\\.source@example\\.com/g"
+      ],
+      "/project/force-app/main/default/aiAuthoringBundles/Good_Agent_1/Good_Agent_1.agent": [
+        "/agent\\.source@example\\.com/g"
+      ],
+      "/project/force-app/main/default/aiAuthoringBundles/Good_Agent_2/Good_Agent_2.agent": [
+        "/agent\\.source@example\\.com/g"
+      ]
+    },
+    "zipFileCount": 19,
+    "deployUrl": "https://example.invalid/"
+  },
+  "warnings": []
+}

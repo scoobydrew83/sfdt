@@ -1,0 +1,11 @@
+{
+  "name": "AABNotFound",
+  "message": "Cannot find an authoring bundle named 'No_Such' in the project. Searched in: /project/force-app/",
+  "exitCode": 1,
+  "context": "AgentPublishAuthoringBundle",
+  "cause": "undefined",
+  "warnings": [],
+  "code": "AABNotFound",
+  "status": 1,
+  "commandName": "AgentPublishAuthoringBundle"
+}

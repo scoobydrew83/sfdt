@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Agentforce release step for `sfdt deploy --smart`** (G15): a delta with `AiAgentDefinition`,
+  `AiAgentDefinitionVersion` or `AiAuthoringBundle` (API 68) is checked against the project's files and the
+  target org before `sf` runs: a definition without a version, a version without its definition or its
+  Agent Script bundle, a bundle without its version, a draft bundle with a new agent, an active version, a
+  mix with `Bot` or `BotVersion`, an API version below 68, and an agent user (after the `replacements` of
+  `sfdx-project.json`) that is not an active user of the target org. `deployment.smart.agentChecks` is
+  `block` (default, also for `--dry-run` and `sfdt retrofit`), `warn` or `off`. `--publish-agents` publishes
+  the changed draft bundles and `--activate-agents` activates the highest deployed or published version of
+  each agent, both after a successful real deploy; the MCP tool `sfdt_deploy` takes `publishAgents` and
+  `activateAgents`. `--json` carries `agents`. `sfdt pull --agent <Name[#version]>` retrieves an agent with
+  its versions and committed bundles. A delta without agent metadata runs as before.
+
 - **Trace flags for an Apex class or trigger** (U124): `sfdt apex trace start --class <name>` or `--trigger <name>`,
   and the same on `trace stop` and in the MCP tool `sfdt_apex_trace` (`class`, `trigger`). Such a flag sets the log
   levels of that code; a user trace flag is still needed to get a log.
