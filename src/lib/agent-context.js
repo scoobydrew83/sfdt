@@ -534,7 +534,7 @@ function readMarkers(text, file) {
  */
 export function mergeManagedBlock(existing, block, { file = 'the file' } = {}) {
   const text = existing ?? '';
-  // Match the file's line endings so a CRLF file stays CRLF.
+  // GUARD(test: test/lib/managed-block.test.js::a CRLF file keeps its text and line endings over two runs): a CRLF file would end up with mixed line endings
   const eol = /\r\n/.test(text) && !/(^|[^\r])\n/.test(text) ? '\r\n' : '\n';
   const body = block.trim().replace(/\r?\n/g, eol);
   const managed = `${MANAGED_BEGIN}${eol}${body}${eol}${MANAGED_END}`;
@@ -546,17 +546,17 @@ export function mergeManagedBlock(existing, block, { file = 'the file' } = {}) {
   const at = (m) => `${file}:${m.line}`;
 
   if (markers.length === 0) {
-    // String.prototype.trim also drops a byte order mark; keep it in front.
+    // GUARD(test: test/lib/managed-block.test.js::a file that is only a byte order mark gets the block after the mark): trim also drops a byte order mark
     if (!text.trim()) return `${text.startsWith(BOM) ? BOM : ''}${managed}${eol}`;
     if (openFence !== null) {
-      // An appended block would land inside the code fence and never be found again.
+      // GUARD(test: test/lib/managed-block.test.js::U168: a file ending inside an unclosed fence is refused): a block added inside the fence would never be found again
       throw new ManagedBlockError(
         `${file}:${openFence} opens a code fence that is never closed, so an sfdt block cannot be added after it. ` +
           'Close the fence, then export again. Nothing was written.',
       );
     }
     if (openRaw !== null) {
-      // The same for HTML's own blocks of text as it is, and for a comment.
+      // GUARD(test: test/lib/managed-block.test.js::is refused with its line named, since a block added there would be inside it): a block added inside open HTML would never be found again
       throw new ManagedBlockError(
         `${file}:${openRaw} opens a <pre>, <script>, <style> or <textarea> block or an HTML comment that is never closed, so an ` +
           'sfdt block cannot be added after it. Close it, then export again. Nothing was written.',
@@ -584,8 +584,6 @@ export function mergeManagedBlock(existing, block, { file = 'the file' } = {}) {
   return text.slice(0, first.start) + managed + text.slice(second.end);
 }
 
-// Display order and titles for the docs categories that carry MCP tools. A
-// category the catalog adds later still gets a toolset, titled by its id.
 const TOOLSET_TITLES = {
   core: 'Deploy, validate, roll back and release',
   'testing-quality': 'Tests, Apex and code quality',
@@ -627,6 +625,7 @@ export function buildToolsets(catalog) {
     .map(([id, group]) => ({
       id,
       name: `${TOOLSET_PREFIX}${id}`,
+      // GUARD(test: test/lib/agent-context.test.js::titles the toolset of a category it does not know by its id): a category added to the catalog later has no title here
       title: TOOLSET_TITLES[id] || id,
       ...group,
     }));

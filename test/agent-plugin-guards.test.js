@@ -1,10 +1,15 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { spawn } from 'node:child_process';
-import fs from 'node:fs';
+import fs, { lstatSync, opendirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decide } from '../agent-plugin/hooks/sfdt-confirm.mjs';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, lstatSync: vi.fn(actual.lstatSync), opendirSync: vi.fn(actual.opendirSync) };
+});
 
 const HOOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'agent-plugin', 'hooks', 'sfdt-confirm.mjs');
 
@@ -25,6 +30,21 @@ describe('sfdt confirmation hook: what the files behind a command lead to', () =
     file('run', '#!/bin/sh\nbash ./inner\n', 'utf16le');
     file('inner', 'sfdt deploy\n');
     expect(asks('./run')).toBe(true);
+  });
+
+  it('never looks at a path under /proc, /sys or /dev', () => {
+    lstatSync.mockClear();
+    opendirSync.mockClear();
+    asks('bash /proc/self/mem /sys/kernel/notes /dev/zero && for f in /dev/*; do cat "$f"; done && cat ./plain');
+    const seen = [...lstatSync.mock.calls, ...opendirSync.mock.calls].map(([p]) => String(p));
+    expect(seen).toContain(path.join(dir, 'plain'));
+    expect(seen.filter((p) => /^\/(?:proc|sys|dev)(?:\/|$)/.test(p))).toEqual([]);
+  });
+
+  it('reads the files nearby when the program is a word too long to look at', () => {
+    file('ship', '#!/bin/sh\nsfdt deploy\n');
+    expect(asks(`bash ./${'x'.repeat(100)}`)).toBe(false);
+    expect(asks(`bash ./${'x'.repeat(5000)}`)).toBe(true);
   });
 
   it('looks up a bare pattern again once a script turns out to call an interpreter', () => {
