@@ -6,6 +6,7 @@ import { print } from './output.js';
 import { defaultApiVersion } from './api-version-default.js';
 import { assertOwnFile } from './safe-path.js';
 import { refusedAnalyzerConfig } from './code-analyzer-config.js';
+import { packageDirsOf } from './source-dirs.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -98,6 +99,13 @@ export function buildScriptEnv(config) {
   }
 
   env.SFDT_ANALYZER_REFUSED = refusedAnalyzerConfig(config._projectRoot) || '';
+  env.SFDT_SOURCE_DIRS = packageDirsOf(config).join('\n');
+  // GUARD(test: test/lib/code-analyzer-script.test.js::U091: an exported SFDT_ANALYZER_TARGETS, rule selector or config file does not reach a run that did not ask for it): an exported value would change what a run of the dashboard scans, with which rules and config
+  env.SFDT_ANALYZER_TARGETS = '';
+  env.SFDT_ANALYZER_RULE_SELECTOR = '';
+  env.SFDT_ANALYZER_CONFIG_FILE = '';
+  const severityThreshold = Number(config.quality?.severityThreshold);
+  env.SFDT_ANALYZER_SEVERITY_THRESHOLD = Number.isInteger(severityThreshold) && severityThreshold >= 1 && severityThreshold <= 5 ? String(severityThreshold) : '';
   env.SFDT_MANIFEST_LAYOUT = config.manifestLayout || 'flat';
   env.SFDT_CHANGELOG_DIR = config.changelogDir || 'changelogs';
 

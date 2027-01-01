@@ -77,6 +77,43 @@ describe('renderers', () => {
     expect(renderDeploySummary({ ...base, validation: false, ok: false })).toMatch(/^### SFDT Smart Deploy: failed$/m);
   });
 
+  it('G15: a saved summary of a deploy whose agent release failed says the deploy completed and what was not published or activated', () => {
+    const base = { org: 'uat', base: 'main', head: 'HEAD', addCount: 1, delCount: 0, testLevel: 'NoTestRun', tests: [], validation: false };
+    const failure = 'The metadata was deployed, but the bundle Third_Agent was not published: the org refused it';
+    const md = renderDeploySummary({
+      ...base, ok: false, salesforceOk: true, advisoryGate: null,
+      agentRelease: { failure, notAttempted: ['publish Other_Agent', 'activate Third_Agent'] },
+    });
+    expect(md.split('\n').slice(0, 5)).toEqual([
+      '### SFDT Smart Deploy: completed, agent release failed',
+      '',
+      '- **Salesforce:** the deploy completed; the metadata is in the org',
+      `- **Agent release:** failed: \`${failure}\``,
+      '- **Not attempted:** `publish Other_Agent`, `activate Third_Agent`',
+    ]);
+    expect(md).toContain('- **Org:** `uat`');
+
+    const nothingLeft = renderDeploySummary({ ...base, ok: false, salesforceOk: true, advisoryGate: null, agentRelease: { failure, notAttempted: [] } });
+    expect(nothingLeft).toContain('**Agent release:** failed');
+    expect(nothingLeft).not.toContain('Not attempted');
+
+    const evil = 'x` [a](http://b) @team <img src=x> \u202e\nmore';
+    const hostile = renderDeploySummary({ ...base, ok: false, salesforceOk: true, agentRelease: { failure: evil, notAttempted: [evil] } });
+    expect(hostile.replace(/`[^`\n]+`/g, '')).not.toMatch(/@team|<img|\]\(|`/);
+    expect(hostile).not.toContain('\u202e');
+    expect(hostile.split('\n').filter((line) => line.startsWith('- **Agent release:**'))).toHaveLength(1);
+    const long = renderDeploySummary({ ...base, ok: false, salesforceOk: true, agentRelease: { failure: `${'a'.repeat(450)}END`, notAttempted: [] } });
+    expect(long).toContain('END`');
+
+    const older = renderDeploySummary({ ...base, ok: false, salesforceOk: true });
+    expect(older).toMatch(/^### SFDT Smart Deploy: failed$/m);
+    expect(older).not.toContain('**Salesforce:**');
+    for (const odd of [{ failure: '' }, { failure: 7 }, 'failed', null]) {
+      expect(renderDeploySummary({ ...base, ok: false, salesforceOk: true, agentRelease: odd })).toMatch(/^### SFDT Smart Deploy: failed$/m);
+    }
+    expect(renderDeploySummary({ ...base, ok: true, salesforceOk: true, advisoryGate: null })).toMatch(/^### SFDT Smart Deploy: passed$/m);
+  });
+
   it('U057: reads the latest Apex test run from the sf apex run test --json result', async () => {
     const dir = path.join(config.logDir, 'test-results');
     await fs.ensureDir(dir);

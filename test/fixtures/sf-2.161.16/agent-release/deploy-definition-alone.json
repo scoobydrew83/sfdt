@@ -1,0 +1,91 @@
+{
+  "status": 1,
+  "result": {
+    "checkOnly": true,
+    "completedDate": "2027-01-01T01:23:44.000Z",
+    "createdBy": "005000000000000",
+    "createdByName": "User User",
+    "createdDate": "2027-01-01T01:23:35.000Z",
+    "details": {
+      "componentFailures": [
+        {
+          "changed": false,
+          "componentType": "AiAgentDefinition",
+          "created": false,
+          "createdDate": "2027-01-01T01:23:44.000Z",
+          "deleted": false,
+          "fileName": "aiAgents/Check_Agent.aiAgentDefinition",
+          "fullName": "Check_Agent",
+          "problem": "AiAgentDefinition 'Check_Agent' cannot be created without at least one AiAgentDefinitionVersion.",
+          "problemType": "Error",
+          "success": false
+        }
+      ],
+      "componentSuccesses": [
+        {
+          "changed": true,
+          "componentType": "AiAgentDefinition",
+          "created": true,
+          "createdDate": "2027-01-01T01:23:44.000Z",
+          "deleted": false,
+          "fileName": "aiAgents/Check_Agent.aiAgentDefinition",
+          "fullName": "Check_Agent",
+          "id": "0Xx000000000000AAA",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "",
+          "created": false,
+          "createdDate": "2027-01-01T01:23:44.000Z",
+          "deleted": false,
+          "fileName": "package.xml",
+          "fullName": "package.xml",
+          "success": true
+        }
+      ],
+      "runTestResult": {
+        "numFailures": 0,
+        "numTestsRun": 0,
+        "totalTime": 0,
+        "codeCoverage": [],
+        "codeCoverageWarnings": [],
+        "failures": [],
+        "flowCoverage": [],
+        "flowCoverageWarnings": [],
+        "successes": []
+      }
+    },
+    "done": true,
+    "id": "0Af000000000000AAA",
+    "ignoreWarnings": false,
+    "lastModifiedDate": "2027-01-01T01:23:44.000Z",
+    "numberComponentErrors": 1,
+    "numberComponentsDeployed": 1,
+    "numberComponentsTotal": 2,
+    "numberFiles": "3",
+    "numberTestErrors": 0,
+    "numberTestsCompleted": 0,
+    "numberTestsTotal": 0,
+    "rollbackOnError": true,
+    "runTestsEnabled": false,
+    "startDate": "2027-01-01T01:23:43.000Z",
+    "status": "Failed",
+    "success": false,
+    "zipSize": 1303,
+    "deployExtensionResults": [],
+    "files": [
+      {
+        "fullName": "Check_Agent",
+        "type": "AiAgentDefinition",
+        "state": "Failed",
+        "problemType": "Error",
+        "filePath": "/project/force-app/main/default/aiAgents/Check_Agent.aiAgentDefinition-meta.xml",
+        "error": "AiAgentDefinition 'Check_Agent' cannot be created without at least one AiAgentDefinitionVersion."
+      }
+    ],
+    "zipFileCount": 3,
+    "deployUrl": "https://example.invalid/"
+  },
+  "warnings": []
+}

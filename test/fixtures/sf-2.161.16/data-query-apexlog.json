@@ -1,0 +1,52 @@
+{
+  "status": 0,
+  "result": {
+    "records": [
+      {
+        "attributes": {
+          "type": "ApexLog",
+          "url": "/services/data/v68.0/sobjects/ApexLog/07L000000000031AAA"
+        },
+        "Id": "07L000000000031AAA",
+        "LogUserId": "005000000000003AAA",
+        "Operation": "ApexTestHandler",
+        "Request": "Api",
+        "Status": "Success",
+        "LogLength": 2821,
+        "DurationMilliseconds": 1469,
+        "StartTime": "2026-12-31T16:05:37.000+0000"
+      },
+      {
+        "attributes": {
+          "type": "ApexLog",
+          "url": "/services/data/v68.0/sobjects/ApexLog/07L000000000033AAA"
+        },
+        "Id": "07L000000000033AAA",
+        "LogUserId": "005000000000003AAA",
+        "Operation": "ApexTestHandler",
+        "Request": "Api",
+        "Status": "Success",
+        "LogLength": 2821,
+        "DurationMilliseconds": 2835,
+        "StartTime": "2026-12-31T16:05:20.000+0000"
+      },
+      {
+        "attributes": {
+          "type": "ApexLog",
+          "url": "/services/data/v68.0/sobjects/ApexLog/07L000000000034AAA"
+        },
+        "Id": "07L000000000034AAA",
+        "LogUserId": "005000000000003AAA",
+        "Operation": "ApexTestHandler",
+        "Request": "Api",
+        "Status": "Assertion Failed: expected four: Expected: 4, Actual: 3",
+        "LogLength": 1776,
+        "DurationMilliseconds": 2674,
+        "StartTime": "2026-12-31T16:05:20.000+0000"
+      }
+    ],
+    "totalSize": 3,
+    "done": true
+  },
+  "warnings": []
+}

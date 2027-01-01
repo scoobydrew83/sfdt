@@ -144,11 +144,12 @@ export function registerTestCommand(program) {
     .description('Run Apex tests with the enhanced test runner (or --logic for unified Apex + Flow tests)')
     .option('--dry-run', 'Show what would be executed without running')
     .option('--class-names <list>', 'Run only these Apex test classes (comma-separated); overrides the configured test classes for this run')
+    .option('--suite-names <list>', 'Run only these Apex test suites (comma-separated), in place of the configured classes and suites')
     .option('--logic', 'Run Apex + Flow tests together via `sf logic run test` (Spring \'26 beta; needs "View All Data")')
     .option('--lwc', 'Run the project\'s LWC (Jest) unit tests locally (npm run test:unit or sfdx-lwc-jest)')
     .option('--org <alias>', 'Org to run the Apex or --logic tests in (default: config.defaultOrg)')
-    .option('--test-level <level>', 'For --logic: RunLocalTests | RunAllTestsInOrg | RunSpecifiedTests')
-    .option('--tests <list>', 'For --logic: comma-separated test names (Apex classes and FlowTesting.<name>)')
+    .option('--test-level <level>', 'RunLocalTests | RunAllTestsInOrg | RunSpecifiedTests, for this run in place of the configured level; a whole-org level cannot be combined with --class-names, --suite-names or --tests')
+    .option('--tests <list>', 'Run only these tests (comma-separated): Class.method or a class name; with --logic also FlowTesting.<name>')
     .option('--category <cat>', 'For --logic: restrict to Apex or Flow')
     .option('--code-coverage', 'For --logic: retrieve code coverage results')
     .option('--wait <minutes>', 'For --logic: streaming wait timeout in whole minutes, >= 1 (default: 30)')
@@ -178,10 +179,10 @@ export function registerTestCommand(program) {
         }
 
         const scriptEnv = apexTestEnv(options);
-        const classNames = scriptEnv.SFDT_TEST_CLASSES;
+        const selected = scriptEnv.SFDT_TEST_CLASSES || scriptEnv.SFDT_TEST_SUITES || scriptEnv.SFDT_TEST_METHODS;
 
         print.header(
-          `Running Tests${classNames ? ` [${classNames}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`,
+          `Running Tests${selected ? ` [${selected}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`,
         );
 
         let testFailed = false;

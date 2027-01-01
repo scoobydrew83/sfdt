@@ -436,7 +436,7 @@ export function smartInertFlagsWarning(options) {
  * `advisoryGate` are part of the outcome.
  */
 export function smartDeployOutcome({
-  options, org, isProd, base, head, prep, sfArgs = null, sf = null, ok, failure = null, advisories = null, gated = null, cwd,
+  options, org, isProd, base, head, prep, sfArgs = null, sf = null, ok, failure = null, advisories = null, gated = null, agents = null, cwd,
 }) {
   const validation = !!options.dryRun;
   const jobId = sf?.jobId ?? null;
@@ -444,7 +444,7 @@ export function smartDeployOutcome({
   const gateFailed = !!gated?.advisoryGate;
   return {
     validation,
-    ok: ok && !gateFailed,
+    ok: ok && !gateFailed && !agents?.failure,
     ...(advisories
       ? {
           salesforceOk: ok,
@@ -461,7 +461,6 @@ export function smartDeployOutcome({
     delCount: prep?.delCount ?? 0,
     overwriteProtected: prep?.removed?.length ?? 0,
     unmapped: prep?.unknown?.length ?? 0,
-    // Removed components that are not deleted, each with the reason.
     notDeleted: prep?.notDeleted ?? [],
     testLevel: prep?.testLevel ?? null,
     tests: prep?.tests ?? [],
@@ -469,11 +468,10 @@ export function smartDeployOutcome({
     sfCommand: sfArgs,
     jobId,
     sfStatus: sf?.sfStatus ?? null,
-    failure: failure ?? (gateFailed ? advisories?.message ?? null : null),
-    // What sf reported, read from its JSON; `report` is the same as the lines a
-    // human run prints (the VS Code results show these).
+    failure: failure ?? (gateFailed ? advisories?.message ?? null : null) ?? agents?.failure ?? null,
     details,
     report: smartDeployDetailLines({ details, validation, ok, sfStatus: sf?.sfStatus ?? null, jobId, org, cwd }),
     quickDeploy: quickDeployFor({ validation, ok, gateFailed, production: !!isProd, testLevel: prep?.testLevel, jobId, org }),
+    ...(agents ? { agents: { checks: agents.checks, published: agents.published, activated: agents.activated } } : {}),
   };
 }

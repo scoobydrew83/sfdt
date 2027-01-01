@@ -27,7 +27,8 @@
       "downgradeTestsOnNonProd": true,
       "useRelevantTests": false,
       "assumeProd": false,
-      "overwriteGuard": "warn"
+      "overwriteGuard": "warn",
+      "agentChecks": "block"
     },
     "advisories": {
       "failOn": []
@@ -119,6 +120,9 @@
       "waitMinutes": 10
     }
   },
+  "quality": {
+    "severityThreshold": 0
+  },
   "soql": {
     "defaultLimit": 200,
     "maxLimit": 2000
@@ -126,7 +130,12 @@
   "scratch": {
     "definitionFile": "config/project-scratch-def.json",
     "durationDays": 7,
-    "poolSize": 0
+    "poolSize": 0,
+    "targetDevHub": "",
+    "edition": "",
+    "snapshot": "",
+    "sourceOrg": "",
+    "release": ""
   },
   "ci": {
     "authMethod": "jwt",

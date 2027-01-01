@@ -1,32 +1,20 @@
 import path from 'path';
 import fs from 'fs-extra';
 import { glob } from 'glob';
-import { orgRest, restErrorMessage } from './org-rest.js';
 import { archiveSnapshot } from './log-writer.js';
 import { recordRun } from './run-history.js';
 import { assertOwnFile } from './safe-path.js';
+import { refusedAnalyzerPaths } from './code-analyzer-config.js';
+import { codeAnalyzerInstalled, runCodeAnalyzerOnce } from './code-analyzer-run.js';
 
 /**
  * ApexGuru org-side analysis runner.
  *
- * Native re-implementation of the ApexGuru pass popularised by Salesforce's
- * Code Analyzer tooling (and sf-pi's SF Code Analyzer extension) — no code is
- * shared or vendored. ApexGuru is Salesforce's org-side Apex performance/
- * anti-pattern service, reached over the org REST API:
- *
- *   GET  /services/data/v{V}/apexguru/validate          → is ApexGuru enabled?
- *   POST /services/data/v{V}/apexguru/request           → submit one class (base64)
- *   GET  /services/data/v{V}/apexguru/request/{id}      → poll; report is base64 JSON
- *
- * All HTTP goes through `sf api request rest` (the org-release.js pattern) so
- * no auth plumbing or new dependencies are needed.
- *
  * ApexGuru is license/edition-gated (and must be enabled by an admin), so this
  * check follows the established gated-org-check policy: it degrades to
- * `skipped` (org/feature unreachable) or `warn` (enabled but analysis could not
- * complete) — **never `error`**, and never a fabricated pass. Results are
- * advisory: they must not change the `sfdt quality` exit code from what Code
- * Analyzer v5 alone would produce.
+ * `skipped` (org/feature unreachable) — **never `error`**, and never a
+ * fabricated pass. Results are advisory: they must not change the
+ * `sfdt quality` exit code from what Code Analyzer v5 alone would produce.
  *
  * The normalised result shape matches the audit/monitor runners
  * (`{ id, title, status, summary, findings }`) so every surface renders it the
@@ -34,107 +22,11 @@ import { assertOwnFile } from './safe-path.js';
  */
 
 export const APEXGURU_DEFAULTS = {
-  apiVersion: '64.0',
   maxClasses: 10,
-  pollIntervalMs: 2000,
-  pollTimeoutMs: 120000,
+  timeoutMs: 5 * 60 * 1000,
 };
 
-const guruBase = (apiVersion) => `/services/data/v${apiVersion}/apexguru`;
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/**
- * ApexGuru's REST calls go through the shared transport in org-rest.js — the
- * helper that used to live here, verbatim, before `sfdt record` needed it too.
- */
-export const apexGuruRest = orgRest;
-
-
-/**
- * Availability probe: GET apexguru/validate. Returns `{ available, reason }`
- * and never throws — any failure (org unreachable, no auth, older sf CLI
- * without `sf api request`, 404 because the org's edition/license has no
- * ApexGuru) is a reason to skip, not an error.
- */
-export async function checkApexGuruAccess(orgAlias, { apiVersion = APEXGURU_DEFAULTS.apiVersion, timeoutMs } = {}) {
-  try {
-    const resp = await apexGuruRest(orgAlias, `${guruBase(apiVersion)}/validate`, { timeoutMs });
-    const status = String(resp?.status ?? '').toLowerCase();
-    if (status === 'success') return { available: true, reason: null };
-    return {
-      available: false,
-      reason: `ApexGuru is not enabled for this org (validate returned "${resp?.status ?? 'no status'}")`,
-    };
-  } catch (err) {
-    return { available: false, reason: oneLine(restErrorMessage(err)) };
-  }
-}
-
-/**
- * Decode and normalise one ApexGuru report (base64-encoded JSON array of
- * insights). Defensive by design — a malformed report yields zero findings
- * rather than a crash.
- */
-export function parseApexGuruReport(reportB64, file) {
-  if (!reportB64) return [];
-  let parsed;
-  try {
-    parsed = JSON.parse(Buffer.from(String(reportB64), 'base64').toString('utf8'));
-  } catch {
-    return [];
-  }
-  const entries = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.reports) ? parsed.reports : [];
-  return entries.map((entry) => {
-    const props = Array.isArray(entry?.properties) ? entry.properties : [];
-    const prop = (name) => props.find((p) => p?.name === name)?.value;
-    const line = Number.parseInt(prop('line_number'), 10);
-    return {
-      file,
-      type: entry?.type ?? 'Insight',
-      line: Number.isFinite(line) ? line : null,
-      description: oneLine(entry?.value ?? ''),
-    };
-  });
-}
-
-/**
- * Submit one Apex class to ApexGuru and poll until the report is ready.
- * Throws on submit/poll failure or timeout — runApexGuruCheck catches per
- * class and degrades.
- */
-export async function analyzeApexClass(orgAlias, filePath, {
-  apiVersion = APEXGURU_DEFAULTS.apiVersion,
-  pollIntervalMs = APEXGURU_DEFAULTS.pollIntervalMs,
-  pollTimeoutMs = APEXGURU_DEFAULTS.pollTimeoutMs,
-  timeoutMs,
-} = {}) {
-  const content = await fs.readFile(filePath, 'utf8');
-  const base = guruBase(apiVersion);
-  const submit = await apexGuruRest(orgAlias, `${base}/request`, {
-    method: 'POST',
-    body: { classContent: Buffer.from(content, 'utf8').toString('base64') },
-    timeoutMs,
-  });
-  const requestId = submit?.requestId;
-  if (!requestId) {
-    throw new Error(`ApexGuru did not return a requestId (status: ${submit?.status ?? 'unknown'})`);
-  }
-
-  const deadline = Date.now() + pollTimeoutMs;
-  for (;;) {
-    const poll = await apexGuruRest(orgAlias, `${base}/request/${requestId}`, { timeoutMs });
-    const status = String(poll?.status ?? '').toLowerCase();
-    if (status === 'success') return parseApexGuruReport(poll?.report, filePath);
-    if (status === 'failed' || status === 'error') {
-      throw new Error(`ApexGuru analysis failed for ${path.basename(filePath)} (status: ${poll?.status})`);
-    }
-    if (Date.now() >= deadline) {
-      throw new Error(`ApexGuru analysis timed out after ${pollTimeoutMs}ms for ${path.basename(filePath)}`);
-    }
-    if (pollIntervalMs > 0) await sleep(pollIntervalMs);
-  }
-}
+const toPosix = (p) => p.split(path.sep).join('/');
 
 /**
  * Discover the Apex classes to analyze: non-test .cls files under the
@@ -160,9 +52,7 @@ export async function findApexClasses(config) {
 
 /**
  * The ApexGuru quality check. Returns the normalised check shape and NEVER
- * throws and never returns status 'error' — every unavailability path
- * (no org, no license/edition, feature disabled, sf CLI too old) is
- * `skipped`, and an enabled-but-failing analysis is `warn`.
+ * throws and never returns status 'error'.
  *
  * @param {string} orgAlias - Target org alias ('' / null → skipped).
  * @param {object} config - Loaded sfdt config.
@@ -174,7 +64,7 @@ export async function runApexGuruCheck(orgAlias, config, overrides = {}) {
   const title = 'ApexGuru org-side analysis';
   const opts = { ...APEXGURU_DEFAULTS, ...overrides };
   const started = Date.now();
-  const result = (status, summary, findings = [], extra = {}) => ({
+  const result = (status, summary, findings = []) => ({
     id,
     title,
     status,
@@ -183,50 +73,60 @@ export async function runApexGuruCheck(orgAlias, config, overrides = {}) {
     org: orgAlias || null,
     timestamp: new Date().toISOString(),
     durationMs: Date.now() - started,
-    ...extra,
   });
 
   try {
     if (!orgAlias) {
       return result('skipped', 'No target org — pass --org <alias> or set defaultOrg in .sfdt/config.json');
     }
-
-    const access = await checkApexGuruAccess(orgAlias, opts);
-    if (!access.available) {
-      return result('skipped', `ApexGuru unavailable for ${orgAlias} (license/edition-gated): ${access.reason}`);
+    if (String(orgAlias).startsWith('-')) {
+      return result('skipped', `The org alias "${orgAlias}" starts with a dash, so sf would read it as a flag`);
     }
 
+    const root = config._projectRoot ?? process.cwd();
     const classes = overrides.files ?? (await findApexClasses(config));
     if (classes.length === 0) {
       return result('skipped', `No Apex classes found under ${config.defaultSourcePath ?? 'force-app/main/default'}`);
     }
 
-    const selected = classes.slice(0, opts.maxClasses);
-    const findings = [];
-    const degraded = [];
-    for (const file of selected) {
-      try {
-        findings.push(...(await analyzeApexClass(orgAlias, file, opts)));
-      } catch (err) {
-        degraded.push({ file, error: oneLine(err?.message) });
-      }
+    const selected = classes.slice(0, opts.maxClasses).map((file) => toPosix(path.relative(root, file)));
+    const refused = refusedAnalyzerPaths(selected);
+    if (refused) return result('skipped', `ApexGuru check could not run: ${oneLine(refused)}`);
+    const probe = await codeAnalyzerInstalled();
+    if (!probe.installed) return result('skipped', `ApexGuru check could not run: ${oneLine(probe.reason)}`);
+
+    const run = await runCodeAnalyzerOnce(root, selected, {
+      args: ['--rule-selector', 'apexguru', '--target-org', String(orgAlias)],
+      timeout: opts.timeoutMs,
+    });
+    if (run.status !== 'ok') return result('skipped', `ApexGuru check could not run: ${oneLine(run.reason)}`);
+
+    const insight = run.results?.insights?.apexguru;
+    // GUARD(test: test/lib/apexguru-runner.test.js::U089: a result without the apexguru engine is skipped, never clean): Code Analyzer exits 0 with no violations when the engine did not scan
+    if (!insight) return result('skipped', `Code Analyzer ${probe.version} did not run the ApexGuru engine (its result has no insights.apexguru)`);
+    if (insight.status === 'skipped') {
+      return result('skipped', `ApexGuru unavailable for ${orgAlias} (license/edition-gated): ${oneLine(insight.error?.message ?? insight.error?.code ?? 'Code Analyzer gave no reason')}`);
+    }
+    if (insight.status !== 'completed') {
+      return result('skipped', `ApexGuru did not complete for ${orgAlias} (status "${oneLine(insight.status)}")`);
     }
 
-    const analyzed = selected.length - degraded.length;
-    const scope = `${analyzed}/${selected.length} class(es)` + (classes.length > selected.length ? ` (largest of ${classes.length})` : '');
-    if (analyzed === 0) {
-      // GUARD(test: test/lib/apexguru-runner.test.js::degrades to warn): a degraded ApexGuru run must warn, not error
-      return result('warn', `ApexGuru analysis could not be completed for any of ${selected.length} class(es): ${degraded[0].error}`, [], { degraded });
-    }
-    if (findings.length === 0) {
-      return result('ok', `ApexGuru found no issues in ${scope}`, [], degraded.length ? { degraded } : {});
-    }
-    return result(
-      'warn',
-      `ApexGuru reported ${findings.length} insight(s) across ${scope}`,
-      findings,
-      degraded.length ? { degraded } : {},
-    );
+    const runDir = run.results.runDir || root;
+    const findings = (run.results.violations ?? [])
+      .filter((violation) => violation?.engine === 'apexguru')
+      .map((violation) => {
+        const location = violation.locations?.[violation.primaryLocationIndex ?? 0] ?? violation.locations?.[0] ?? {};
+        return {
+          file: location.file ? path.resolve(runDir, String(location.file)) : '',
+          type: String(violation.rule ?? 'Insight'),
+          line: Number.isInteger(location.startLine) ? location.startLine : null,
+          description: oneLine(violation.message),
+        };
+      });
+
+    const scope = `${selected.length} class(es)` + (classes.length > selected.length ? ` (largest of ${classes.length})` : '');
+    if (findings.length === 0) return result('ok', `ApexGuru found no issues in ${scope}`);
+    return result('warn', `ApexGuru reported ${findings.length} insight(s) across ${scope}`, findings);
   } catch (err) {
     // GUARD(test: test/lib/apexguru-runner.test.js::an unexpected crash gives skipped, never error): a gated org check must never report error
     return result('skipped', `ApexGuru check could not run: ${oneLine(err?.message)}`);

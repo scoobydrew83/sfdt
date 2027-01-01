@@ -139,7 +139,8 @@
             "downgradeTestsOnNonProd": { "type": "boolean" },
             "useRelevantTests": { "type": "boolean" },
             "assumeProd": { "type": "boolean" },
-            "overwriteGuard": { "type": "string", "enum": ["off", "warn", "block"] }
+            "overwriteGuard": { "type": "string", "enum": ["off", "warn", "block"] },
+            "agentChecks": { "type": "string", "enum": ["block", "warn", "off"] }
           }
         },
         "advisories": {
@@ -246,6 +247,13 @@
         }
       }
     },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "severityThreshold": { "type": "integer", "minimum": 0, "maximum": 5 }
+      }
+    },
     "soql": {
       "type": "object",
       "additionalProperties": false,
@@ -260,7 +268,12 @@
       "properties": {
         "definitionFile": { "type": "string" },
         "durationDays": { "type": "integer", "minimum": 1, "maximum": 30 },
-        "poolSize": { "type": "integer", "minimum": 0 }
+        "poolSize": { "type": "integer", "minimum": 0 },
+        "targetDevHub": { "type": "string" },
+        "edition": { "type": "string" },
+        "snapshot": { "type": "string" },
+        "sourceOrg": { "type": "string" },
+        "release": { "type": "string" }
       }
     },
     "ci": {

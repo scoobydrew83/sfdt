@@ -59,7 +59,8 @@ const isAnalyzerResult = (p) => !!p && !Array.isArray(p) && (Array.isArray(p.vio
  * line that opens it (a bare `{` or `[`) to the line that closes it.
  */
 function findAnalyzerResult(lines) {
-  for (const l of lines) {
+  // GUARD(test: test/lib/gui-server-parsers.test.js::reads the last result in the output, because text from the repository can come before it): a file name could pass off a clean result as the scan
+  for (const l of [...lines].reverse()) {
     try {
       const p = JSON.parse(l);
       if (isAnalyzerResult(p)) return p;

@@ -1,5 +1,38 @@
 [
   {
+    "id": "agent:activate",
+    "plugin": "@salesforce/plugin-agent",
+    "flags": [
+      "api-name",
+      "api-version",
+      "flags-dir",
+      "json",
+      "target-org",
+      "version"
+    ],
+    "options": {}
+  },
+  {
+    "id": "agent:publish:authoring-bundle",
+    "plugin": "@salesforce/plugin-agent",
+    "flags": [
+      "api-name",
+      "api-version",
+      "concise",
+      "flags-dir",
+      "json",
+      "skip-retrieve",
+      "source-type",
+      "target-org",
+      "verbose"
+    ],
+    "options": {
+      "source-type": [
+        "Bot"
+      ]
+    }
+  },
+  {
     "id": "apex:get:test",
     "plugin": "@salesforce/plugin-apex",
     "flags": [

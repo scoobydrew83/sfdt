@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 
 import {
   loadCommandCatalog,
@@ -39,6 +39,17 @@ describe('agent context from the command catalog', () => {
     const internal = new Set(['sfdt_logs', 'sfdt_org_list', 'sfdt_get_parked_result']);
     const all = MCP_TOOLS.tools.map((t) => t.name).filter((n) => !internal.has(n));
     expect(all.filter((n) => !backed.includes(n))).toEqual([]);
+  });
+
+  it('titles the toolset of a category it does not know by its id', () => {
+    const [known, added] = buildToolsets({
+      commands: [
+        { id: 'later', docsCategory: 'added-later', mcpTools: [{ name: 'sfdt_later' }] },
+        { id: 'deploy', docsCategory: 'core', mcpTools: [{ name: 'sfdt_deploy' }] },
+      ],
+    });
+    expect(known.id).toBe('core');
+    expect(added).toMatchObject({ id: 'added-later', title: 'added-later' });
   });
 
   it('G14: each toolset skill has a name and description and drives sfdt --json through the shell', () => {

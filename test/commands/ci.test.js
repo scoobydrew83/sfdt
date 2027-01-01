@@ -4,7 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs-extra';
 import os from 'os';
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 
 vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
 import { loadConfig } from '../../src/lib/config.js';

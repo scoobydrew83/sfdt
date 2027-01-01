@@ -3,9 +3,23 @@ import { execa } from './exec.js';
 import { failure, plainOutput } from './script-json.js';
 import { safeParse } from './org-query.js';
 import { wholeFileOf } from './shared-metadata-files.js';
+import { showControlChars } from './control-chars.js';
+import { AGENT_NAME } from './agent-release-checks.js';
 
 /** `Type` or `Type:Name`. A name may hold spaces, slashes and `*`, no control characters. */
 const METADATA_RE = /^[A-Za-z][A-Za-z0-9]*(:[^\u0000-\u001f\u007f]+)?$/;
+
+function agentMetadata(agent) {
+  const [name, version, ...rest] = String(agent).split('#');
+  if (rest.length || !AGENT_NAME.test(name) || (version !== undefined && !/^[1-9][0-9]*$/.test(version))) {
+    throw new Error(`Not an agent name: "${showControlChars(agent)}". Use the API name, or Name#version for one version, e.g. My_Agent#2.`);
+  }
+  return [
+    `AiAgentDefinition:${name}`,
+    `AiAgentDefinitionVersion:${name}#${version ?? '*'}`,
+    `AiAuthoringBundle:${name}_${version ?? '[0-9]*'}`,
+  ];
+}
 
 /**
  * The argv (after `sf`) that retrieves the named metadata, or the metadata of a
@@ -13,10 +27,15 @@ const METADATA_RE = /^[A-Za-z][A-Za-z0-9]*(:[^\u0000-\u001f\u007f]+)?$/;
  *
  * @throws when nothing, both, or something that is not metadata is named
  */
-export function buildRetrieveArgs({ metadata = [], manifest }, org) {
+export function buildRetrieveArgs({ metadata = [], manifest, agent }, org) {
   if (!org) throw new Error('No org specified: pass --org <alias> or set defaultOrg in .sfdt/config.json.');
+  if (agent !== undefined) {
+    if (metadata.length || manifest) throw new Error('--agent cannot be combined with --metadata or --manifest.');
+    const what = agentMetadata(agent).flatMap((m) => ['--metadata', m]);
+    return ['project', 'retrieve', 'start', ...what, '--root-type-with-dependencies', 'AiAgentDefinitionVersion', '--target-org', org];
+  }
   if (metadata.length && manifest) throw new Error('Use --metadata or --manifest, not both.');
-  if (!metadata.length && !manifest) throw new Error('Name what to retrieve: --metadata <Type[:Name]> or --manifest <file>.');
+  if (!metadata.length && !manifest) throw new Error('Name what to retrieve: --metadata <Type[:Name]>, --manifest <file> or --agent <Name>.');
   for (const item of metadata) {
     if (!METADATA_RE.test(item)) throw new Error(`Not a metadata type or component: "${item}". Use Type or Type:Name, e.g. ApexClass:MyClass.`);
   }

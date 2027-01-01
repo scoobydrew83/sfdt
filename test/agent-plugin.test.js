@@ -1013,6 +1013,40 @@ describe('sfdt production confirmation hook', () => {
     );
   });
 
+  describe('a command that sfdt apex capture runs', () => {
+    it.each([
+      'sfdt apex capture -- sfdt deploy --org prod',
+      'sfdt apex capture --org dev --json -- sfdt rollback --org prod',
+      'npx sfdt apex capture -- sfdt release 1.2.0',
+      'sfdt apex CAPTURE -- sfdt deploy',
+      'sfdt apex capture -- sfdt deploy --dry-run',
+      'sfdt apex capture -- npm run ship',
+    ])('G21: asks about %s, so that capture is no way around the confirmation', (command) => {
+      expect(verdict(command, at.v)).toBe('ask');
+    });
+
+    it('G21: asks through the hook process, as both agents', () => {
+      expect(ask('sfdt apex capture -- sfdt deploy --org prod', at.v)).toMatch(/sfdt and `deploy`/);
+    });
+
+    it('G21: the docs list the server for log analysis as one to add by hand, and the plugin starts only sfdt', () => {
+      const text = pluginDocs();
+      expect(text).toContain('"args": ["-y", "@certinia/apex-log-mcp", "--read-only"]');
+      expect(text).toContain('The plugin does not contain it and does not start it');
+      expect(Object.keys(readJson(PLUGIN, '.mcp.json').mcpServers)).toEqual(['sfdt']);
+    });
+
+    it.each([
+      'sfdt apex capture -- sf apex run --file a.apex',
+      'sfdt apex capture --json -- sfdt test',
+      'sfdt apex capture -- npm run lint',
+      'sfdt apex logs',
+      'sfdt apex trace start --class Deploy',
+    ])('G21: lets %s through', (command) => {
+      expect(verdict(command, at.v)).toBe('allow');
+    });
+  });
+
   describe("the four failures of verify round 5, with the verifier's command text", () => {
     const reason = (command, cwd = at.e) => answerFor(command, cwd)?.confirm ?? `allowed: ${command}`;
 
@@ -1771,7 +1805,7 @@ describe('sfdt production confirmation hook', () => {
 
   describe('the examples docs/MCP.md gives, each through the hook process in the project the docs describe', () => {
     const BUILD_JS = 'require("child_process").execSync("./scripts/ship.sh", { stdio: "inherit" });';
-    const ASKED = ['sfdt deploy --org prod', 'sfdt rollback --org prod', 'sfdt release 1.2.0', 'npm run ship', 'bash scripts/ship.sh'];
+    const ASKED = ['sfdt deploy --org prod', 'sfdt rollback --org prod', 'sfdt release 1.2.0', 'sfdt apex capture -- sfdt deploy --org prod', 'npm run ship', 'bash scripts/ship.sh'];
     const LET_THROUGH = ['sfdt deploy --dry-run', 'sfdt deploy --help', 'sfdt doctor', 'npm test', 'git status'];
     const MISSED = [
       ['sf$(echo dt) deploy --org prod', {}, 'sfdt deploy --org prod'],

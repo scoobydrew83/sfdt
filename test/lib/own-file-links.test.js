@@ -292,9 +292,9 @@ describe('functions and routes that write or remove without a link check', () =>
   const START = /^(?=(?:export |async |function | {2}app\.(?:get|post|put|patch|delete)\())/m;
   const WITHOUT_OWN_FILES = [
     'commands/deploy.js', 'commands/docs.js', 'commands/events.js', 'commands/ui.js',
-    'lib/apex-runner.js', 'lib/api-callers.js', 'lib/automation-runner.js', 'lib/bridge/token.js', 'lib/ci-doctor.js', 'lib/file-lock.js', 'lib/git-objects.js',
+    'lib/apex-runner.js', 'lib/api-callers.js', 'lib/automation-runner.js', 'lib/bridge/token.js', 'lib/ci-doctor.js', 'lib/code-analyzer-run.js', 'lib/file-lock.js', 'lib/git-objects.js',
     'lib/ledger.js', 'lib/mcp-server.js', 'lib/native-host.js', 'lib/parallel-retrieve.js', 'lib/pull-cache.js',
-    'lib/quality-gate.js', 'lib/retrofit-pull-request.js', 'lib/review-runner.js',
+    'lib/retrofit-pull-request.js', 'lib/review-runner.js',
     'lib/smart-deploy.js', 'lib/soql-runner.js', 'lib/throwaway-project.js',
   ];
 

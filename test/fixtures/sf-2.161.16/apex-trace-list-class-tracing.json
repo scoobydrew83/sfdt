@@ -1,0 +1,33 @@
+{
+  "status": 0,
+  "result": [
+    {
+      "attributes": {
+        "type": "TraceFlag",
+        "url": "/services/data/v68.0/tooling/sobjects/TraceFlag/7tf000000000021AAA"
+      },
+      "Id": "7tf000000000021AAA",
+      "TracedEntityId": "01p000000000022AAA",
+      "LogType": "CLASS_TRACING",
+      "DebugLevelId": "7dl000000000020AAA",
+      "StartDate": "2026-12-31T15:59:50.000+0000",
+      "ExpirationDate": "2026-12-31T16:29:50.000+0000",
+      "DebugLevel": {
+        "attributes": {
+          "type": "DebugLevel",
+          "url": "/services/data/v68.0/tooling/sobjects/DebugLevel/7dl000000000020AAA"
+        },
+        "DeveloperName": "SFDT_Trace"
+      },
+      "TracedEntity": {
+        "attributes": {
+          "type": "Name",
+          "url": "/services/data/v68.0/tooling/sobjects/ApexClass/01p000000000022AAA"
+        },
+        "Name": "XtwoCalc"
+      },
+      "Status": "Active"
+    }
+  ],
+  "warnings": []
+}

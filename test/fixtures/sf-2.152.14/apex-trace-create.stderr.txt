@@ -1,0 +1,2 @@
+ ›   Warning: apex trace create is not a sf command.
+ ›   Error: Run sf help apex for a list of available commands.

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import yaml from 'js-yaml';
+import { CORE_SCHEMA, loadAll, mergeTag } from 'js-yaml';
 import { showControlChars } from './control-chars.js';
 import { TRUST_ENV_VAR } from './config-trust.js';
 
@@ -55,10 +55,18 @@ function unsafeSettings(config) {
   return found;
 }
 
+const ANALYZER_SCHEMA = CORE_SCHEMA.withTags(mergeTag);
+
+function readConfig(file) {
+  const documents = loadAll(fs.readFileSync(file, 'utf8'), { schema: ANALYZER_SCHEMA });
+  if (documents.length > 1) throw new Error('expected a single document');
+  return documents[0];
+}
+
 function readConfigs(projectRoot) {
   return CONFIG_FILES.map((name) => ({ name, file: path.join(projectRoot, name) }))
     .filter(({ file }) => fs.existsSync(file))
-    .map(({ name, file }) => ({ name, config: yaml.load(fs.readFileSync(file, 'utf8')) }));
+    .map(({ name, file }) => ({ name, config: readConfig(file) }));
 }
 
 function lowerCaseKeys(value) {
@@ -80,9 +88,9 @@ export function analyzerConfigFiles(projectRoot) {
  * (with the opt-in). Its ESLint rules load `react` and `eslint-import-resolver-node` from the project; the
  * ESLint config named here prevents both. Call it only when `refusedAnalyzerConfig` is null.
  */
-export function analyzerConfigText(projectRoot) {
+export function analyzerConfigText(projectRoot, configFile) {
   if (!projectRoot || process.env[TRUST_ENV_VAR] === '1') return '';
-  const config = lowerCaseKeys(readConfigs(projectRoot)[0]?.config);
+  const config = lowerCaseKeys(configFile ? readConfig(path.resolve(projectRoot, configFile)) : readConfigs(projectRoot)[0]?.config);
   const engines = Object.fromEntries(Object.entries(lowerCaseKeys(config.engines)).map(([name, set]) => [name, lowerCaseKeys(set)]));
   // GUARD(test: test/lib/code-analyzer-config.test.js::uses the older ESLint config for a project with an ESLint ignore file): next to the newer kind Code Analyzer does not read the ignore file
   const file = eslintConfig(engines.eslint?.eslint_ignore_file ? '.eslintrc.cjs' : 'eslint.config.cjs');
@@ -99,14 +107,18 @@ export function analyzerConfigText(projectRoot) {
  * @param {string} projectRoot
  * @returns {string|null}
  */
-export function refusedAnalyzerConfig(projectRoot) {
-  if (!projectRoot || process.env[TRUST_ENV_VAR] === '1') return null;
-  for (const name of CONFIG_FILES) {
-    const file = path.join(projectRoot, name);
+export function refusedAnalyzerConfig(projectRoot, configFile) {
+  if (!projectRoot) return null;
+  // GUARD(test: test/lib/code-analyzer-config.test.js::U091: a config file named for one run goes through the same check as code-analyzer.yml): a config file named for one run can run code as code-analyzer.yml can
+  const named = configFile ? path.resolve(projectRoot, configFile) : null;
+  if (named && !fs.existsSync(named)) return `${path.basename(named)} could not be read`;
+  if (process.env[TRUST_ENV_VAR] === '1') return null;
+  for (const name of named ? [path.basename(named)] : CONFIG_FILES) {
+    const file = named ?? path.join(projectRoot, name);
     if (!fs.existsSync(file)) continue;
     let settings;
     try {
-      settings = unsafeSettings(yaml.load(fs.readFileSync(file, 'utf8')));
+      settings = unsafeSettings(readConfig(file));
     } catch {
       return `${name} could not be read`;
     }

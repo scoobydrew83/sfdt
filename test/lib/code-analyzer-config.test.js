@@ -28,6 +28,37 @@ afterEach(() => {
 });
 
 describe('Code Analyzer config of the repository', () => {
+  it('U091: a config file named for one run goes through the same check as code-analyzer.yml', () => {
+    write(RUNS_CODE, 'ci.yml');
+    write('rules: { pmd: { ApexDoc: { severity: 5 } } }\n', 'safe.yml');
+
+    expect(refusedAnalyzerConfig(dir, 'ci.yml')).toMatch(/^ci\.yml sets engines\.eslint\.eslint_config_file, not on the list/);
+    expect(refusedAnalyzerConfig(dir, path.join(dir, 'ci.yml'))).toMatch(/^ci\.yml sets/);
+    expect(refusedAnalyzerConfig(dir, 'safe.yml')).toBeNull();
+    expect(refusedAnalyzerConfig(dir, 'missing.yml')).toBe('missing.yml could not be read');
+  });
+
+  it('U091: with a config file named for the run, only that file is judged and only its settings are used', () => {
+    write(RUNS_CODE);
+    write('rules: { pmd: { ApexDoc: { severity: 5 } } }\n', 'safe.yml');
+
+    expect(refusedAnalyzerConfig(dir)).toMatch(/^code-analyzer\.yml sets/);
+    expect(refusedAnalyzerConfig(dir, 'safe.yml')).toBeNull();
+    const given = JSON.parse(analyzerConfigText(dir, 'safe.yml'));
+    expect(given.rules).toEqual({ pmd: { ApexDoc: { severity: 5 } } });
+    expect(given.engines.eslint).toMatchObject({ auto_discover_eslint_config: false });
+    expect(given.engines.eslint.eslint_config_file).not.toBe('eslint.config.js');
+  });
+
+  it('U091: a config file that does not exist is refused also when the project is trusted', () => {
+    vi.stubEnv('SFDT_ALLOW_UNSAFE_CONFIG', '1');
+    write(RUNS_CODE, 'ci.yml');
+
+    expect(refusedAnalyzerConfig(dir, 'missing.yml')).toBe('missing.yml could not be read');
+    expect(refusedAnalyzerConfig(dir, 'ci.yml')).toBeNull();
+    expect(analyzerConfigText(dir, 'ci.yml')).toBe('');
+  });
+
   it('accepts no file, a generated file and settings that run nothing', () => {
     expect(refusedAnalyzerConfig(dir)).toBeNull();
     write(`config_root: null
@@ -60,6 +91,25 @@ engines:
     write(text);
     expect(refusedAnalyzerConfig(dir)).toContain(setting);
     expect(refusedAnalyzerConfig(dir)).toContain('SFDT_ALLOW_UNSAFE_CONFIG=1');
+  });
+
+  it.each([['empty', ''], ['only a comment', '# nothing set\n']])('accepts a file that is %s', (_, text) => {
+    write(text);
+    expect(refusedAnalyzerConfig(dir)).toBeNull();
+    expect(JSON.parse(analyzerConfigText(dir)).engines.eslint.auto_discover_eslint_config).toBe(false);
+  });
+
+  it('refuses a file with two documents', () => {
+    write('log_level: 4\n---\nlog_level: 3\n');
+    expect(refusedAnalyzerConfig(dir)).toMatch(/could not be read/);
+  });
+
+  it('reads settings that a merge key brings in', () => {
+    write('engines:\n  pmd: &shared { disable_engine: true }\n  cpd:\n    <<: *shared\n');
+    expect(refusedAnalyzerConfig(dir)).toBeNull();
+    expect(JSON.parse(analyzerConfigText(dir)).engines.cpd).toEqual({ disable_engine: true });
+    write('engines:\n  eslint:\n    <<: { eslint_config_file: eslint.config.js }\n');
+    expect(refusedAnalyzerConfig(dir)).toMatch(/engines\.eslint\.eslint_config_file/);
   });
 
   it('checks both file names, refuses a file it cannot read, and honours the opt-in', () => {

@@ -253,14 +253,6 @@ export function checkTestForHints(testClassSources) {
 }
 
 /**
- * Convenience wrapper for command wiring (`sfdt quality`): scan the project's
- * package directories and run `checkTestForHints` over what was found.
- */
-export async function runTestForHintsCheck(projectRoot, config) {
-  return checkTestForHints(await scanTestClassSources(projectRoot, config));
-}
-
-/**
  * Choose the test level for a delta deploy.
  *
  * - Production (or downgrade disabled) → RunLocalTests, never skipped.

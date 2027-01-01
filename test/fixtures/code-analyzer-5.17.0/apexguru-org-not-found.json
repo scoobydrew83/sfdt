@@ -1,0 +1,25 @@
+{
+  "violationCounts": {
+    "total": 0,
+    "sev1": 0,
+    "sev2": 0,
+    "sev3": 0,
+    "sev4": 0,
+    "sev5": 0
+  },
+  "versions": {
+    "code-analyzer": "0.54.0",
+    "apexguru": "0.44.0"
+  },
+  "violations": [],
+  "insights": {
+    "apexguru": {
+      "status": "skipped",
+      "error": {
+        "code": "NO_ORG_CONNECTION",
+        "message": "We couldn't find the org 'nosuchorg', or it isn't authenticated.\n\nRun sf org list to see available orgs.\nRun sf org login web --alias nosuchorg to authenticate a new org.",
+        "remediation": "Please authenticate with 'sf org login web' or pass --target-org"
+      }
+    }
+  }
+}

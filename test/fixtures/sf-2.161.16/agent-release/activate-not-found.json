@@ -1,0 +1,11 @@
+{
+  "name": "AgentNotFound",
+  "message": "Agent 'No_Such_Agent' not found in the org. Check that the API name is correct and that the agent exists.",
+  "exitCode": 2,
+  "context": "AgentActivate",
+  "cause": "SfError [MissingAgentInOrgError]: Agent No_Such_Agent not found in org user@example.com.",
+  "warnings": [],
+  "code": "AgentNotFound",
+  "status": 2,
+  "commandName": "AgentActivate"
+}

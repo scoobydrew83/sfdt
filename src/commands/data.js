@@ -37,7 +37,8 @@ function makeAction(verb, fn) {
       let result;
       try {
         result = await fn(config, setName, org, options);
-        spinner?.succeed(`${verb} complete: ${setName}`);
+        if (result?.errorCount) spinner?.warn(`${verb} finished with issues: ${setName} (${result.errorCount} failed)`);
+        else spinner?.succeed(`${verb} complete: ${setName}`);
       } catch (err) {
         spinner?.fail(`${verb} failed`);
         throw err;
@@ -45,8 +46,13 @@ function makeAction(verb, fn) {
       if (jsonMode) {
         emitJson(result);
       } else {
+        if (result?.errorCount) {
+          console.warn(chalk.red(`⚠ ${result.errorCount} operation(s) FAILED — see the "error" entries below.`));
+        }
         console.log(chalk.green(`\n${JSON.stringify(result, null, 2)}`));
       }
+      // GUARD(test: test/commands/data.test.js::U127: a bulk export with an operation that did not finish exits 1, in --json with the job in the result): an export that did not write its file must exit 1
+      if (result?.errorCount) process.exitCode = 1;
     } catch (err) {
       if (jsonMode) {
         emitJsonError(err);
@@ -293,10 +299,11 @@ export function registerDataCommand(program) {
 
   data
     .command('export <set>')
-    .description('Export records for a data set from an org (sf data export tree)')
+    .description('Export records for a data set from an org: a tree set with sf data export tree, a bulk set (bulk.json operations with a "query") as CSV with sf data export bulk')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
+    .option('--wait <minutes>', 'For a bulk data set: minutes to wait for each export job (default config.data.bulk.waitMinutes, or 10). An export that does not finish in that time is an error')
     .option('--json', 'Emit structured JSON to stdout')
-    .action(makeAction('Export', exportDataSet));
+    .action(makeAction('Export', (config, setName, org, options) => exportDataSet(config, setName, org, { waitMinutes: parseWaitMinutes(options.wait) })));
 
   data
     .command('import <set>')

@@ -1,0 +1,16 @@
+/usr/local/lib/node_modules/@salesforce/cli/node_modules/@oclif/core/lib/errors/exit.js:6
+    throw new exit_1.ExitError(code);
+    ^
+
+ExitError: EEXIT: 130
+    at Object.exit (/usr/local/lib/node_modules/@salesforce/cli/node_modules/@oclif/core/lib/errors/exit.js:6:11)
+    at Sleep.exit (/usr/local/lib/node_modules/@salesforce/cli/node_modules/@oclif/core/lib/command.js:220:16)
+    at process.<anonymous> (file:///usr/local/lib/node_modules/@salesforce/cli/node_modules/@salesforce/sf-plugins-core/lib/sfCommand.js:274:22)
+    at process.emit (node:events:531:35) {
+  code: 'EEXIT',
+  oclif: { exit: 130 },
+  skipOclifErrorHandling: undefined,
+  suggestions: undefined
+}
+
+Node.js v22.23.5

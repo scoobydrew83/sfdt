@@ -40,6 +40,7 @@ Reviews found defects in which a cloned repository, a text from an org or a mode
 - Streaming chat is read-only for every provider, since a page or a commit can hold instructions.
 - `required` in the schema of an MCP tool enforces nothing. The handler refuses, and a test calls every tool that changes something without the confirmation.
   A second call with it shows that the refusal was the gate.
+- `confirmExecution` approves running Apex, not the file. The model still supplies the path, so the path is checked as well.
 - A value that begins with a dash is refused, and `--` stands before a list, so no field becomes an option such as `--production`.
 - Names that go into a request path or a query are checked by shape: `sobject`, event and channel names, fields. The CLI resolves `..` in a request path, which reached the Tooling API.
 - A pull request is a number, never an address: an address names a repository.

@@ -1,10 +1,11 @@
 # Chrome Web Store Listing
 
-> **Store-sync status:** Updated for **v0.21.0** (48 features — the count is read from
+> **Store-sync status:** Updated for **v0.21.1** (48 features — the count is read from
 > `generated/chrome-features.json`, never counted by hand; re-derive it each release
 > instead of incrementing it). Three of those 48 ship **off by default**: Delete records
 > (`record-delete`), Bulk delete from SOQL results (`soql-bulk-delete`), and Generate
-> SOQL from a description (`soql-nl-generate`). v0.21.0 adds the optional
+> SOQL from a description (`soql-nl-generate`). v0.21.1 repairs links to
+> Setup and changes nothing in the copy; v0.21.0 added the optional
 > sign-in for orgs that refuse the browser session, and the production guard of the
 > in-browser deploy.
 > Since the last listing rewrite this

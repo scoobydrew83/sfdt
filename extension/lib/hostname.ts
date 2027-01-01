@@ -45,11 +45,10 @@ export function setupHostname(hostname: string): string {
   for (const fam of FAMILIES) {
     if (!fam.setup) continue;
     if (hasSuffix(hostname, fam.api) || hasSuffix(hostname, fam.lightning)) {
-      // Setup hosts never carry the sandbox middle segment (historical behaviour).
-      return `${orgIdentifier(hostname)}${fam.setup}`;
+      return rebuild(hostname, fam.setup);
     }
   }
-  return `${orgIdentifier(hostname)}.my.salesforce-setup.com`;
+  return rebuild(hostname, '.my.salesforce-setup.com');
 }
 
 export function lightningHostname(hostname: string): string {

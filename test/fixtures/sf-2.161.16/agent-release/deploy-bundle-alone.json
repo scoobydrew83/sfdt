@@ -1,0 +1,85 @@
+{
+  "status": 1,
+  "result": {
+    "checkOnly": true,
+    "completedDate": "2027-01-01T01:24:52.000Z",
+    "createdBy": "005000000000000",
+    "createdByName": "User User",
+    "createdDate": "2027-01-01T01:24:52.000Z",
+    "details": {
+      "componentFailures": [
+        {
+          "changed": false,
+          "componentType": "AiAuthoringBundle",
+          "created": false,
+          "createdDate": "2027-01-01T01:24:52.000Z",
+          "deleted": false,
+          "fileName": "aiAuthoringBundles/Check_Agent_1",
+          "fullName": "Check_Agent_1",
+          "problem": "In field: DeveloperName - no BotVersion named Check_Agent.v1 found",
+          "problemType": "Error",
+          "success": false
+        }
+      ],
+      "componentSuccesses": [
+        {
+          "changed": true,
+          "componentType": "",
+          "created": false,
+          "createdDate": "2027-01-01T01:24:52.000Z",
+          "deleted": false,
+          "fileName": "package.xml",
+          "fullName": "package.xml",
+          "success": true
+        }
+      ],
+      "runTestResult": {
+        "numFailures": 0,
+        "numTestsRun": 0,
+        "totalTime": 0,
+        "codeCoverage": [],
+        "codeCoverageWarnings": [],
+        "failures": [],
+        "flowCoverage": [],
+        "flowCoverageWarnings": [],
+        "successes": []
+      }
+    },
+    "done": true,
+    "id": "0Af000000000000AAA",
+    "ignoreWarnings": false,
+    "lastModifiedDate": "2027-01-01T01:24:52.000Z",
+    "numberComponentErrors": 1,
+    "numberComponentsDeployed": 0,
+    "numberComponentsTotal": 1,
+    "numberFiles": "5",
+    "numberTestErrors": 0,
+    "numberTestsCompleted": 0,
+    "numberTestsTotal": 0,
+    "rollbackOnError": true,
+    "runTestsEnabled": false,
+    "startDate": "2027-01-01T01:24:52.000Z",
+    "status": "Failed",
+    "success": false,
+    "zipSize": 2740,
+    "deployExtensionResults": [],
+    "files": [
+      {
+        "fullName": "Check_Agent_1",
+        "type": "AiAuthoringBundle",
+        "state": "Failed",
+        "problemType": "Error",
+        "filePath": "/project/force-app/main/default/aiAuthoringBundles/Check_Agent_1/Check_Agent_1.bundle-meta.xml",
+        "error": "In field: DeveloperName - no BotVersion named Check_Agent.v1 found"
+      }
+    ],
+    "replacements": {
+      "/project/force-app/main/default/aiAuthoringBundles/Check_Agent_1/Check_Agent_1.agent": [
+        "/agent\\.source@example\\.com/g"
+      ]
+    },
+    "zipFileCount": 5,
+    "deployUrl": "https://example.invalid/"
+  },
+  "warnings": []
+}

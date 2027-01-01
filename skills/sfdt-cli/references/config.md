@@ -54,6 +54,7 @@ Notes:
 - `ai.provider` is one of `claude` | `gemini` | `openai` | `http`. For `http`, set `ai.baseURL`, `ai.model`, and `ai.apiKeyEnv` — the **name** of the env var holding the API key; the key itself is never stored in config.
 - Notification channel secrets are likewise referenced by env-var name (`webhookUrlEnv`, `headersEnv`, SMTP `*Env`). The legacy `notifications.slack.webhookUrl` shape still works for back-compat.
 - `headersEnv` authenticates a webhook channel: `{"X-Auth-Token": "MY_TOKEN_VAR"}` maps a header name to the **name** of the env var holding its value. It overrides a literal `headers` entry of the same name, and a named-but-unset variable fails that channel with an error naming it instead of sending unauthenticated.
+- `quality.severityThreshold` (`1` Critical to `5` Info; `0` or absent: off) makes a plain `sfdt quality` exit 1 on a violation of that severity or worse, and when the scan did not run. `sfdt quality --gate` does not read it.
 - The full shape (including `audit`, `monitoring`, `docs`, and `deployment.smart` blocks) lives in `src/templates/sfdt.config.json` — the canonical source of truth for keys and defaults.
 - **`config.json` is committed, so it is untrusted input.** `loadConfig()` refuses settings by capability and says what it refused: privilege keys (`ai.agent.enabled`/`allowWrite`, both now inert), destinations (a non-loopback `ai.baseURL`, a channel's literal `webhookUrl`/`url`), and any path key — `logDir`, `manifestDir`, `docs.outputDir`, `monitoring.backupDir`, `data.dir`, `scratch.definitionFile`, `deployment.smart.noOverwriteManifest`, … — whose value is absolute or escapes the project root. `SFDT_ALLOW_UNSAFE_CONFIG=1` opts a shell back in. Prefer the `*Env` forms: they are never refused, because the value comes from your shell rather than the repo.
 - **The write-capable AI auto-fix loop is granted by `SFDT_ALLOW_AI_WRITE=1`, not by config.** `ai.agent.enabled`/`allowWrite` are accepted by the schema for backward compatibility and ignored. `.sfdt/prompts.json` overrides are likewise ignored unless `SFDT_ALLOW_UNSAFE_CONFIG=1` — a prompt is the instruction text sent to your AI provider, and that file ships with the clone.
@@ -131,6 +132,8 @@ These are injected by `loadConfig()` and available to commands:
 | `SFDT_PROJECT_NAME` | `config.projectName` | `'Salesforce Project'` |
 | `SFDT_DEFAULT_ORG` | `config.defaultOrg` | `''` |
 | `SFDT_SOURCE_PATH` | `config.defaultSourcePath` | `'force-app/main/default'` |
+| `SFDT_SOURCE_DIRS` | `config.packageDirectories[].path` | (one per line; the default source path when there are none) |
+| `SFDT_ANALYZER_SEVERITY_THRESHOLD` | `config.quality.severityThreshold` | `''` (off) unless 1 to 5 |
 | `SFDT_MANIFEST_DIR` | `config.manifestDir` | `'manifest/release'` |
 | `SFDT_RELEASE_NOTES_DIR` | `config.releaseNotesDir` | `'release-notes'` |
 | `SFDT_API_VERSION` | `config.sourceApiVersion` | `''` |
@@ -153,7 +156,7 @@ These are injected by `loadConfig()` and available to commands:
 | `SFDT_NON_INTERACTIVE` | detected from `stdin` TTY or `options.interactive` | `'true'` when non-interactive |
 | `SFDT_MANIFEST_LAYOUT` | `config.manifestLayout` | `'flat'` (`'flat'` or `'subpath'`) |
 | `SFDT_CHANGELOG_DIR` | `config.changelogDir` | `'changelogs'` |
-| `SFDT_PARALLEL_DELAY` | `config.testConfig.parallelDelay` | script default `1` (seconds between parallel batches; exported env wins) |
+| `SFDT_PARALLEL_DELAY` | `config.testConfig.parallelDelay` | not used any more: the test runner makes one `sf apex run test` call |
 | `SFDT_DEFAULT_BRANCH` | `config.defaultBranch` | `'main'` (exported env wins) |
 
 ### Per-invocation env vars
@@ -166,8 +169,10 @@ Set by individual commands via `env:` option in `runScript()` calls — not part
 | `SFDT_PREFLIGHT_STRICT` | preflight | `'true'` when `--strict` is passed |
 | `SFDT_CHANGELOG_FILE` | release, changelog | Resolved changelog file path |
 | `SFDT_DEPLOY_SOURCE_DIR` | deploy | Source directory path for folder-mode deploys; empty string for manifest-mode |
-| `SFDT_SMOKE_TESTS` | smoke | Comma-joined `config.smokeTests.testClasses` |
+| `SFDT_SMOKE_TESTS` | smoke | When exported: the smoke classes of one run, in place of `config.smokeTests.testClasses` |
 | `SFDT_ANALYZER_INCLUDE_FIXES` | quality `--include-fixes` | `'true'` → Code Analyzer adds `--include-fixes --include-suggestions` |
+| `SFDT_ANALYZER_RULE_SELECTOR` / `SFDT_ANALYZER_TARGETS` / `SFDT_ANALYZER_CONFIG_FILE` | quality `--rule-selector`/`--target`/`--config-file` | One value per line; blank on every other run, so an exported value changes nothing |
+| `SFDT_ANALYZER_SEVERITY_THRESHOLD` | quality `--severity-threshold` | `1` to `5` for one run, in place of `config.quality.severityThreshold` |
 | `SFDT_TAG_RELEASE` / `SFDT_CREATE_PR` / `SFDT_NOTIFY_SLACK` | deploy `--tag`/`--create-pr`/`--notify` | Post-deploy tagging, PR creation, notifications |
 | `SFDT_DESTRUCTIVE_TIMING` | deploy | `'pre'` \| `'post'` (default) \| `'none'` \| `'only'` — when destructive changes apply |
 | `SFDT_VALIDATION_JOB_ID` | deploy | A validation Id (`0Af…`) for Quick Deploy — promotes a prior validation via `sf project deploy quick` |

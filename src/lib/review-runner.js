@@ -15,6 +15,7 @@ import { packageDiffScope } from './source-dirs.js';
 import { metadataFolders } from './metadata-registry.js';
 import { showControlCharsInAnswer } from './control-chars.js';
 import { analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths, unscannablePaths } from './code-analyzer-config.js';
+import { codeAnalyzerInstalled, SF_ENV } from './code-analyzer-run.js';
 import { readApexMetaVersion } from './apex-meta-version.js';
 import { FINDINGS_BLOCK_SECTION, countFindings, evaluateGate, readReview } from './review-reading.js';
 import {
@@ -324,34 +325,11 @@ export function formatDiffScopeSection({ packageDirs, reviewed, excluded, omitte
   return `## DIFF SCOPE\n${lines.join('\n')}`;
 }
 
-const CODE_ANALYZER_PLUGIN = '@salesforce/plugin-code-analyzer';
 const CODE_ANALYZER_TIMEOUT_MS = 10 * 60 * 1000;
 const SEVERITY_NAMES = { 1: 'Critical', 2: 'High', 3: 'Moderate', 4: 'Low', 5: 'Info' };
 const MAX_FINDINGS_IN_PROMPT = 50;
 const MAX_MESSAGE_CHARS = 300;
 const ENGINE_ERROR_RULES = new Set(['UnexpectedEngineError', 'UninstantiableEngineError']);
-const SF_ENV = { SF_DISABLE_AUTOUPDATE: 'true' };
-
-async function codeAnalyzerInstalled(execaFn) {
-  let list;
-  try {
-    const res = await execaFn('sf', ['plugins', '--json'], { reject: false, timeout: 30_000, env: SF_ENV });
-    list = JSON.parse(String(res?.stdout ?? ''));
-  } catch {
-    list = null;
-  }
-  if (!Array.isArray(list)) return { installed: false, reason: 'could not list the plugins of the Salesforce CLI (`sf plugins --json`)' };
-  const plugin = list.find((p) => p?.name === CODE_ANALYZER_PLUGIN);
-  const major = parseInt(String(plugin?.version ?? '').split('.')[0], 10);
-  // GUARD(test: test/lib/review-runner.test.js::is not run, so review never installs it): running a just-in-time plugin installs it
-  if (!plugin || plugin.type === 'jit') {
-    return { installed: false, reason: 'Code Analyzer v5 is not installed (install it with `sf plugins install code-analyzer`)' };
-  }
-  if (!(major >= 5)) {
-    return { installed: false, reason: `Code Analyzer ${plugin.version} is older than v5 (install v5 with \`sf plugins install code-analyzer\`)` };
-  }
-  return { installed: true, version: plugin.version };
-}
 
 export async function runCodeAnalyzer({ projectRoot, packageDirs, files, execaFn = defaultExeca }) {
   const changed = files.filter((f) => f.status !== 'D').map((f) => f.path);

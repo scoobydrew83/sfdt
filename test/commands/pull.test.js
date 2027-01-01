@@ -463,6 +463,63 @@ describe('#126: metadata named by the user', () => {
   });
 });
 
+describe('G15: sfdt pull --agent', () => {
+  const sfArgs = () => execa.mock.lastCall[1];
+  const pull = (...args) => createProgram().parseAsync(['node', 'sfdt', 'pull', ...args]);
+
+  it('G15: --agent retrieves the definition, its versions and its committed bundles, with the versions as the root type', async () => {
+    await pull('--agent', 'Good_Agent');
+    expect(sfArgs()).toEqual([
+      'project', 'retrieve', 'start',
+      '--metadata', 'AiAgentDefinition:Good_Agent',
+      '--metadata', 'AiAgentDefinitionVersion:Good_Agent#*',
+      '--metadata', 'AiAuthoringBundle:Good_Agent_[0-9]*',
+      '--root-type-with-dependencies', 'AiAgentDefinitionVersion',
+      '--target-org', 'dev',
+    ]);
+    expect(sfArgvProblem(sfArgs())).toBeNull();
+    expect(execa.mock.lastCall[2]).toEqual(expect.objectContaining({ cwd: '/project' }));
+    expect(initCache).not.toHaveBeenCalled();
+    expect(updateCache).not.toHaveBeenCalled();
+  });
+
+  it('G15: --agent Name#version retrieves that version and its bundle, from the org of --org', async () => {
+    await pull('--agent', 'Good_Agent#2', '--org', 'uat');
+    expect(sfArgs()).toEqual([
+      'project', 'retrieve', 'start',
+      '--metadata', 'AiAgentDefinition:Good_Agent',
+      '--metadata', 'AiAgentDefinitionVersion:Good_Agent#2',
+      '--metadata', 'AiAuthoringBundle:Good_Agent_2',
+      '--root-type-with-dependencies', 'AiAgentDefinitionVersion',
+      '--target-org', 'uat',
+    ]);
+    expect(sfArgvProblem(sfArgs())).toBeNull();
+  });
+
+  it.each([['Good Agent'], ['Good_Agent#'], ['Good_Agent#0'], ['Good_Agent#1#2'], ['--json'], ['Good_Agent#*'], ["x' OR '1"], ['1Agent']])(
+    'G15: --agent %s is refused and sf is not run',
+    async (name) => {
+      await pull(`--agent=${name}`);
+      expect(execa).not.toHaveBeenCalled();
+      expect(print.error).toHaveBeenCalledWith(expect.stringContaining('Not an agent name'));
+      expect(process.exitCode).toBe(1);
+    },
+  );
+
+  it.each([
+    [['--metadata', 'ApexClass:A']],
+    [['--manifest', 'package.xml']],
+    [['--dry-run']],
+    [['--full']],
+    [['--status']],
+  ])('G15: --agent cannot be combined with %j', async (extra) => {
+    await pull('--agent', 'Good_Agent', ...extra);
+    expect(execa).not.toHaveBeenCalled();
+    expect(print.error).toHaveBeenCalledWith(expect.stringContaining('--agent'));
+    expect(process.exitCode).toBe(1);
+  });
+});
+
 describe('pull menu option: group', () => {
   const GROUP_CONFIG = {
     ...MOCK_CONFIG,

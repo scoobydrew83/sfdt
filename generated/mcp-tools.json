@@ -46,7 +46,7 @@
     },
     {
       "name": "sfdt_quality",
-      "description": "Run Salesforce Code Analyzer on the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results.",
+      "description": "Run Salesforce Code Analyzer on every package directory of the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results. Returns the stored scan: status (PASS, FAIL or SKIPPED; a scan that did not run is SKIPPED, never PASS), summary by severity and violations. With severityThreshold, a violation at or above it or a scan that did not run is an error.",
       "confirmExecution": false,
       "internal": false,
       "toolset": "testing-quality",
@@ -55,6 +55,8 @@
       "orgArg": null,
       "inputProperties": [
         "projectRoot",
+        "ruleSelector",
+        "severityThreshold",
         "fixPlan",
         "apexGuru",
         "org"
@@ -180,6 +182,8 @@
         "smart",
         "deltaBase",
         "deltaHead",
+        "publishAgents",
+        "activateAgents",
         "confirmExecution",
         "confirmOrg"
       ]
@@ -798,7 +802,7 @@
     },
     {
       "name": "sfdt_data_export",
-      "description": "Export a configured data set from the org and WRITE the records into data files of the project, over an earlier export. Changes no org. Not offered in read-only mode.",
+      "description": "Export a configured data set from the org and WRITE the records into data files of the project, over an earlier export: a tree data set as record files with a plan, a bulk data set (bulk.json operations with a \"query\") as CSV over Bulk API v2. A bulk export that does not finish within the wait is an error that names the job, and its file is not written. Changes no org. Not offered in read-only mode.",
       "confirmExecution": false,
       "internal": false,
       "toolset": "org-health",
@@ -808,7 +812,8 @@
       "inputProperties": [
         "projectRoot",
         "set",
-        "org"
+        "org",
+        "wait"
       ]
     },
     {
@@ -896,7 +901,7 @@
     },
     {
       "name": "sfdt_apex_trace",
-      "description": "Start or stop Apex debug trace flags: writes TraceFlag records in the org. Mutating — requires confirmExecution. To list them, use sfdt_apex_trace_list.",
+      "description": "Start or stop Apex debug trace flags: writes TraceFlag records in the org, for a user or for one Apex class or trigger. A flag for a class or trigger sets the log levels of that code; a user trace flag is still needed to get a log. Mutating — requires confirmExecution. To list them, use sfdt_apex_trace_list.",
       "confirmExecution": true,
       "internal": false,
       "toolset": "testing-quality",
@@ -908,6 +913,8 @@
         "action",
         "org",
         "user",
+        "class",
+        "trigger",
         "duration",
         "debugLevel",
         "all",
@@ -917,7 +924,7 @@
     },
     {
       "name": "sfdt_apex_run",
-      "description": "Execute Anonymous Apex in the org from a file or inline code. Mutating (the code runs with the authenticated user's permissions) — requires confirmExecution.",
+      "description": "Execute Anonymous Apex in the org from a file or inline code, and return the debug log of the run with the result. debugLevel or categoryLevels set what that log holds, unless the user has an active trace flag: then the flag's levels apply. Mutating (the code runs with the authenticated user's permissions) — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
       "toolset": "testing-quality",
@@ -929,6 +936,8 @@
         "org",
         "file",
         "apexCode",
+        "debugLevel",
+        "categoryLevels",
         "confirmExecution",
         "confirmOrg"
       ]

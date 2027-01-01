@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('execa', () => ({ execa: vi.fn() }));
 vi.mock('glob', () => ({ glob: vi.fn() }));
-vi.mock('fs-extra', () => ({ default: { readJson: vi.fn(), ensureDir: vi.fn(), readdir: vi.fn() } }));
+vi.mock('fs-extra', () => ({ default: { readJson: vi.fn(), ensureDir: vi.fn(), readdir: vi.fn(), pathExists: vi.fn() } }));
 
 import { execa } from 'execa';
 import { glob } from 'glob';

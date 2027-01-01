@@ -1,3 +1,4 @@
+import path from 'path';
 import chalk from 'chalk';
 import ora from 'ora';
 import { loadConfig } from '../lib/config.js';
@@ -11,8 +12,10 @@ import {
   runAnonymous,
   DEFAULT_DEBUG_LEVEL,
 } from '../lib/apex-runner.js';
+import { captureApex } from '../lib/apex-capture.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
+import { outliveWriteErrors } from '../lib/terminal-shield.js';
 
 function resolveOrg(config, options) {
   const org = options.org ?? config.defaultOrg;
@@ -33,14 +36,14 @@ function makeAction(label, fn, { spin = true } = {}) {
       const spinner = jsonMode || !spin ? null : ora(`${label} (${org})…`).start();
       let result;
       try {
-        result = await fn(org, options, ...positionals);
+        result = await fn(org, options, ...positionals, config, cliArgs[cliArgs.length - 1]);
         spinner?.succeed(`${label} — done`);
       } catch (err) {
         spinner?.fail(`${label} failed`);
         throw err;
       }
       if (jsonMode) {
-        emitJson(result.payload ?? result);
+        emitJson(result.payload ?? result, result.envelope);
       } else if (result?.print) {
         result.print();
       } else {
@@ -70,13 +73,18 @@ export function registerApexCommand(program) {
     .command('apex')
     .description('Apex observability — trace flags, debug log retrieve/watch, Anonymous Apex execution (complements `sfdt test`)');
 
-  const trace = apex.command('trace').description('Manage Apex debug trace flags (Tooling API)');
+  const trace = apex.command('trace').description('Manage Apex debug trace flags (sf apex trace; the Tooling API for a class or trigger, and for a CLI without that command)');
+
+  const CODE_FLAG_NOTE =
+    'A trace flag for a class or trigger sets the log levels of that code. It writes no log of its own: a user trace flag is still needed to get a log.';
 
   trace
     .command('start')
-    .description('Start a USER_DEBUG trace flag for a user (creates the sfdt debug level on demand)')
+    .description(`Start a USER_DEBUG trace flag for a user, or a CLASS_TRACING flag for one Apex class or trigger (creates the sfdt debug level on demand). ${CODE_FLAG_NOTE}`)
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--user <username>', 'Username to trace (defaults to the authenticated user)')
+    .option('--class <name>', 'Set the log levels of this Apex class, in place of tracing a user')
+    .option('--trigger <name>', 'Set the log levels of this Apex trigger, in place of tracing a user')
     .option('--duration <minutes>', 'Trace window in minutes (max 1440 = 24 h)', '60')
     .option('--level <developerName>', `DebugLevel DeveloperName (default: ${DEFAULT_DEBUG_LEVEL}, created if missing)`)
     .option('--json', 'Emit structured JSON to stdout')
@@ -84,15 +92,19 @@ export function registerApexCommand(program) {
       makeAction('Start trace flag', async (org, options) => {
         const payload = await startTrace(org, {
           user: options.user,
+          className: options.class,
+          triggerName: options.trigger,
           durationMinutes: Number(options.duration),
           debugLevel: options.level ?? DEFAULT_DEBUG_LEVEL,
         });
         return {
           payload,
           print: () => {
-            console.log(chalk.green(`\nTrace flag ${payload.traceFlagId} active for ${chalk.bold(payload.user)}`));
+            const code = payload.class ? `class ${payload.class}` : payload.trigger ? `trigger ${payload.trigger}` : null;
+            console.log(chalk.green(`\nTrace flag ${payload.traceFlagId} active for ${chalk.bold(code ?? payload.user)}`));
             console.log(chalk.dim(`  Debug level: ${payload.debugLevel}${payload.debugLevelCreated ? ' (created)' : ''}`));
             console.log(chalk.dim(`  Expires:     ${payload.expirationDate}`));
+            if (code) console.log(chalk.dim(`  ${CODE_FLAG_NOTE}`));
           },
         };
       }),
@@ -125,18 +137,26 @@ export function registerApexCommand(program) {
 
   trace
     .command('stop')
-    .description('Delete USER_DEBUG trace flags for a user (or --all for every user)')
+    .description('Delete USER_DEBUG trace flags for a user (or --all for every user), or the CLASS_TRACING flags of one Apex class or trigger')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--user <username>', 'Username whose flags to delete (defaults to the authenticated user)')
     .option('--all', 'Delete every USER_DEBUG trace flag in the org')
+    .option('--class <name>', 'Delete the CLASS_TRACING flags of this Apex class only')
+    .option('--trigger <name>', 'Delete the CLASS_TRACING flags of this Apex trigger only')
     .option('--json', 'Emit structured JSON to stdout')
     .action(
       makeAction('Stop trace flags', async (org, options) => {
-        const payload = await stopTrace(org, { user: options.user, all: !!options.all });
+        const payload = await stopTrace(org, {
+          user: options.user,
+          all: !!options.all,
+          className: options.class,
+          triggerName: options.trigger,
+        });
         return {
           payload,
           print: () => {
-            console.log(chalk.green(`\nDeleted ${payload.deleted} trace flag(s)${payload.user ? ` for ${payload.user}` : ''}.`));
+            const target = payload.class ? `class ${payload.class}` : payload.trigger ? `trigger ${payload.trigger}` : payload.user;
+            console.log(chalk.green(`\nDeleted ${payload.deleted} trace flag(s)${target ? ` for ${target}` : ''}.`));
           },
         };
       }),
@@ -236,6 +256,8 @@ export function registerApexCommand(program) {
     .description('Execute Anonymous Apex from --file or stdin (mutating — code runs in the org)')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--file <path>', 'Path to an Apex code file')
+    .option('--debug-level <level>', 'Level of the returned debug log, passed to sf apex run (NONE, DEBUGONLY, DB, PROFILING, CALLOUT or DETAIL). An active trace flag of the user wins over it')
+    .option('--category-level <Category=Level>', 'Log level of one category of the returned debug log, passed to sf apex run; repeat for more. Not with --debug-level. An active trace flag of the user wins over it', (value, all = []) => [...all, value])
     .option('--json', 'Emit structured JSON to stdout')
     .action(
       makeAction('Run Anonymous Apex', async (org, options) => {
@@ -247,7 +269,12 @@ export function registerApexCommand(program) {
           code = await readStdin();
           if (!code.trim()) throw new Error('No Apex code received on stdin.');
         }
-        const payload = await runAnonymous(org, { file: options.file, code });
+        const payload = await runAnonymous(org, {
+          file: options.file,
+          code,
+          debugLevel: options.debugLevel,
+          categoryLevels: options.categoryLevel,
+        });
         return {
           payload,
           exitCode: payload.success ? 0 : 1,
@@ -264,5 +291,69 @@ export function registerApexCommand(program) {
           },
         };
       }),
+    );
+
+  apex
+    .command('capture')
+    .description('Run a command and save the Apex debug logs its user produced meanwhile, with a governor-limit summary. Creates a user trace flag for the run and deletes it when the command ends, also after Ctrl+C, SIGTERM, SIGHUP or SIGQUIT; when it cannot delete the flag, it says how to. An active flag of the user is used and left alone. The exit code is the command\'s')
+    .usage('[options] -- <command> [arguments...]')
+    .argument('<command...>', 'The command and its arguments, after "--". It is started without a shell and its arguments are passed as they are')
+    .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
+    .option('--user <username>', 'Username whose logs to capture (defaults to the authenticated user)')
+    .option('--level <developerName>', `DebugLevel DeveloperName of the trace flag sfdt creates (default: ${DEFAULT_DEBUG_LEVEL}, created if missing)`)
+    .option('--duration <minutes>', 'Longest life of the trace flag sfdt creates; it is deleted when the command ends', '60')
+    .option('--wait <seconds>', 'How long to wait for logs that arrive after the command ended', '10')
+    .option('--max <n>', 'Save at most this many logs', '20')
+    .option('--json', 'Emit one JSON envelope on stdout; the output of the command goes to stderr')
+    .hook('preAction', outliveWriteErrors)
+    .action(
+      makeAction(
+        'Capture Apex logs',
+        async (org, options, command, config, cli) => {
+          let program = cli;
+          while (program.parent) program = program.parent;
+          if (!program.rawArgs.includes('--')) {
+            throw new Error('Put "--" before the command: sfdt apex capture [options] -- <command> [arguments...]');
+          }
+          const note = (text) => console.error(chalk.dim(text));
+          const { result, warnings } = await captureApex(org, {
+            command,
+            user: options.user,
+            debugLevel: options.level ?? DEFAULT_DEBUG_LEVEL,
+            durationMinutes: Number(options.duration),
+            waitSeconds: Number(options.wait),
+            maxLogs: Number(options.max),
+            projectRoot: config._projectRoot,
+            logDir: config.logDir ?? path.join(config._projectRoot, 'logs'),
+            childStdout: options.json ? 2 : 'inherit',
+            onNote: note,
+          });
+          return {
+            payload: result,
+            envelope: { warnings, exitCode: result.exitCode },
+            exitCode: result.exitCode,
+            print: () => {
+              if (result.commandError) console.error(chalk.red(`The command could not be run: ${result.commandError}`));
+              for (const warning of warnings) console.error(chalk.yellow(warning));
+              if (result.logs.length > 0) {
+                console.error(chalk.green(`${result.logs.length} debug log(s) of ${result.user} saved in ${path.relative(process.cwd(), result.logDir) || '.'}`));
+                for (const l of result.logs) {
+                  console.error(`  ${l.id}  ${String(l.operation ?? '').padEnd(24)} ${l.status ?? ''} (${l.lengthBytes ?? '?'} B)`);
+                }
+              }
+              if (result.limitsNote) {
+                console.error(chalk.yellow(result.limitsNote));
+              } else {
+                console.error(chalk.bold('Governor limits, highest use in one log:'));
+                for (const row of result.limits.filter((r) => r.used > 0)) {
+                  console.error(`  ${row.namespace}  ${row.name}: ${row.used} out of ${row.limit}  (${row.logId})`);
+                }
+                if (result.limits.every((r) => r.used === 0)) console.error(chalk.dim('  None of the limits in the logs was used.'));
+              }
+            },
+          };
+        },
+        { spin: false },
+      ),
     );
 }

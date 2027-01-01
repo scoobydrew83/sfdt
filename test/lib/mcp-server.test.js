@@ -417,13 +417,6 @@ describe('SfdtMcpServer', () => {
     });
 
     describe('sfdt_permissions_grant cannot smuggle flags through its variadic', () => {
-      // `fields` is the ONLY caller-supplied array spread into child argv, and
-      // its CLI target is a Commander variadic that also declares --production.
-      // Commander consumes options anywhere in argv, including mid-variadic, so
-      // an element beginning with `-` became a FLAG and vanished from the field
-      // list. --production is the sole gate on guardProduction(), so a single
-      // injected element disabled the production brake — reachable from org
-      // text an LLM is holding in context.
       it('rejects a field element that is really a flag', async () => {
         const result = await callTool('sfdt_permissions_grant', {
           parent: 'Sales Ops',
@@ -465,8 +458,6 @@ describe('SfdtMcpServer', () => {
         const argv = execa.mock.calls[0][1];
         const dashDash = argv.indexOf('--');
         expect(dashDash, 'a `--` terminator must precede the variadic').toBeGreaterThan(-1);
-        // Structural defence: everything after `--` is positional by definition,
-        // so even a future validator gap cannot reopen the injection.
         expect(argv.slice(dashDash + 1)).toEqual(['Account.Region__c', 'Account.Tier__c']);
         expect(argv.indexOf('--parent')).toBeLessThan(dashDash);
       });
@@ -577,7 +568,6 @@ describe('SfdtMcpServer', () => {
       expect(argv).toEqual(expect.arrayContaining(['deploy', '--skip-preflight']));
       expect(argv).not.toContain('--dry-run');
       expect(execa.mock.calls.at(-1)[2].env.SFDT_DRY_RUN).toBe('true');
-      // Per-run deploy inputs are blanked: an exported value cannot turn the validation into a deployment.
       expect(execa.mock.calls.at(-1)[2].env.SFDT_DEPLOY_SOURCE_DIR).toBe('');
       expect(execa.mock.calls.at(-1)[2].env.SFDT_VALIDATION_JOB_ID).toBe('');
       expect(JSON.parse(result.content[0].text)).toMatchObject({ status: 0, result: { validated: true, jobId: '0Af000000000001AAA' } });
@@ -605,6 +595,41 @@ describe('SfdtMcpServer', () => {
         expect.anything()
       );
       expect(result.content[0].text).toContain('quality');
+    });
+
+    it('U091: sfdt_quality hands ruleSelector and severityThreshold to the CLI', async () => {
+      execa.mockClear();
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'done', stderr: '' });
+
+      await callTool('sfdt_quality', { ruleSelector: ['pmd:Security', 'sfge'], severityThreshold: 2 });
+
+      const argv = execa.mock.calls[0][1];
+      expect(argv.slice(argv.indexOf('quality'))).toEqual(['quality', '--rule-selector', 'pmd:Security', '--rule-selector', 'sfge', '--severity-threshold', '2']);
+    });
+
+    it('U091: sfdt_quality refuses a rule selector that starts with a dash and runs nothing', async () => {
+      execa.mockClear();
+
+      const result = await callTool('sfdt_quality', { ruleSelector: ['--org=prod'] });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('must not begin with "-"');
+      expect(execa).not.toHaveBeenCalled();
+    });
+
+    it('U088: sfdt_quality is an error when the threshold failed the run', async () => {
+      execa.mockClear();
+      execa.mockResolvedValueOnce({ exitCode: 1, stdout: 'Quality check failed: 2 violation(s) at severity 2 (High) or worse.', stderr: '' });
+
+      const result = await callTool('sfdt_quality', { severityThreshold: 2 });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('Quality check failed');
+    });
+
+    it('U088: the schema of sfdt_quality says that severityThreshold 0 turns the threshold of the config off', () => {
+      const text = TOOLS.find((t) => t.name === 'sfdt_quality').inputSchema.properties.severityThreshold.description;
+      expect(text).toContain('0 turns the threshold of the config off for this run.');
     });
 
     it('V08: sfdt_quality refuses the removed generateStubs input, names the replacement and runs nothing', async () => {
@@ -842,7 +867,6 @@ describe('SfdtMcpServer', () => {
     });
 
     it('U161: sfdt_notify runs notify snapshot --json and returns the parsed result', async () => {
-      // The shape `sfdt notify snapshot --json` really prints (emitJson envelope).
       const envelope = {
         status: 0,
         result: { type: 'audit', org: 'dev', severity: 'warn', attempted: ['slack'], sent: ['slack'], failed: [] },
@@ -946,14 +970,8 @@ describe('SfdtMcpServer', () => {
     });
 
     describe('path containment (sfdt-private#5, #6)', () => {
-      // MCP arguments are chosen by a model, and this CLI's AI surfaces feed
-      // that model untrusted org content. A path argument is an untrusted
-      // input, so each case below is an exploit path in the issues, not a
-      // hypothetical.
 
       it('rejects an absolute file for sfdt_apex_run despite confirmExecution', async () => {
-        // confirmExecution authorises running Apex; the model still supplies
-        // the file, so it is not a mitigation for arbitrary file read.
         const result = await callTool('sfdt_apex_run', {
           file: '/Users/victim/.sf/alias.json',
           confirmExecution: true,
@@ -999,8 +1017,6 @@ describe('SfdtMcpServer', () => {
       it.each(['sfdt_data_export', 'sfdt_data_import', 'sfdt_data_load', 'sfdt_data_delete'])(
         'rejects a traversing data-set name for %s',
         async (name) => {
-          // sfdt_data_load is the fourth caller the original report missed —
-          // guarding dataSetDir() rather than each handler is what covers it.
           const result = await callTool(name, { set: '../../../../tmp/stage' });
           expect(result.isError, name).toBe(true);
           expect(execa).not.toHaveBeenCalled();
@@ -1010,8 +1026,6 @@ describe('SfdtMcpServer', () => {
       it.each(['--production', '-f', '--org'])(
         'rejects a flag-shaped data-set name (%s)',
         async (flag) => {
-          // Not path traversal: the name is a positional argv element, so a
-          // flag-shaped value would reach Commander before dataSetDir() runs.
           const result = await callTool('sfdt_data_export', { set: flag });
           expect(result.isError, flag).toBe(true);
           expect(execa).not.toHaveBeenCalled();
@@ -1123,13 +1137,8 @@ describe('SfdtMcpServer', () => {
 });
 
 describe('MCP tool examples (advanced tool use)', () => {
-  // A tool is "multi-parameter" (in scope for examples) when its inputSchema has
-  // 2+ properties, or any property is an enum or an array — exactly the surfaces
-  // where JSON schema alone under-specifies parameter conventions.
   const isInScope = (tool) => {
     const props = tool.inputSchema?.properties ?? {};
-    // projectRoot is common request-routing metadata, not an operation-specific
-    // parameter that makes an otherwise simple tool require examples.
     const names = Object.keys(props).filter((name) => name !== 'projectRoot');
     if (names.length >= 2) return true;
     return names.some((n) => Array.isArray(props[n].enum) || props[n].type === 'array');
@@ -1137,7 +1146,6 @@ describe('MCP tool examples (advanced tool use)', () => {
 
   it('every multi-parameter MCP tool defines a non-empty examples array', () => {
     const inScope = TOOLS.filter(isInScope);
-    // Guard: if this drops to zero the predicate is broken, not satisfied.
     expect(inScope.length).toBeGreaterThan(0);
 
     for (const tool of inScope) {
@@ -1148,26 +1156,21 @@ describe('MCP tool examples (advanced tool use)', () => {
       expect(tool.examples.length, `${tool.name} needs at least one example`).toBeGreaterThan(0);
 
       for (const ex of tool.examples) {
-        // Non-empty, human-readable description.
         expect(typeof ex.description, `${tool.name} example.description`).toBe('string');
         expect(ex.description.trim().length, `${tool.name} example.description non-empty`).toBeGreaterThan(0);
 
-        // Non-empty input object — no placeholder {} examples.
         expect(ex.input && typeof ex.input === 'object' && !Array.isArray(ex.input), `${tool.name} example.input is an object`).toBe(true);
         const keys = Object.keys(ex.input);
         expect(keys.length, `${tool.name} example.input non-empty`).toBeGreaterThan(0);
 
-        // Every input key is a declared property (catches typos / invented params).
         for (const key of keys) {
           expect(props[key], `${tool.name} example uses undeclared param "${key}"`).toBeDefined();
         }
 
-        // Required params must be present (examples must be actually runnable).
         for (const req of required) {
           expect(keys, `${tool.name} example missing required param "${req}"`).toContain(req);
         }
 
-        // Enum values must be valid; array-typed params must be arrays.
         for (const key of keys) {
           const schema = props[key];
           if (Array.isArray(schema.enum)) {

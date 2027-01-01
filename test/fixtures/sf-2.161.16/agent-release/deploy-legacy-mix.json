@@ -1,0 +1,151 @@
+{
+  "status": 1,
+  "result": {
+    "checkOnly": true,
+    "completedDate": "2027-01-01T01:24:49.000Z",
+    "createdBy": "005000000000000",
+    "createdByName": "User User",
+    "createdDate": "2027-01-01T01:24:46.000Z",
+    "details": {
+      "componentFailures": [
+        {
+          "changed": false,
+          "componentType": "AiAgentDefinition",
+          "created": false,
+          "createdDate": "2027-01-01T01:24:49.000Z",
+          "deleted": false,
+          "fileName": "aiAgents/Check_Agent.aiAgentDefinition",
+          "fullName": "Check_Agent",
+          "problem": "AiAgentDefinition 'Check_Agent' cannot be deployed in the same package as Bot 'Check_Agent'; both define the same agent.",
+          "problemType": "Error",
+          "success": false
+        },
+        {
+          "changed": false,
+          "componentType": "AiAgentDefinitionVersion",
+          "created": false,
+          "createdDate": "2027-01-01T01:24:49.000Z",
+          "deleted": false,
+          "fileName": "aiAgentDefinitionVersions/Check_Agent#1/Check_Agent#1.aiAgentDefinitionVersion-meta.xml",
+          "fullName": "Check_Agent#1",
+          "problem": "AiAgentDefinitionVersion 'Check_Agent#1' cannot be deployed in the same package as BotVersion 'Check_Agent.v1'; both define the same agent version.",
+          "problemType": "Error",
+          "success": false
+        },
+        {
+          "changed": false,
+          "componentType": "Bot",
+          "created": false,
+          "createdDate": "2027-01-01T01:24:49.000Z",
+          "deleted": false,
+          "fileName": "bots/Check_Agent.bot",
+          "fullName": "Check_Agent",
+          "problem": "Bot: Bot 'Check_Agent' cannot be deployed in the same package as AiAgentDefinition 'Check_Agent'; both define the same agent.",
+          "problemType": "Error",
+          "success": false
+        },
+        {
+          "changed": false,
+          "componentType": "AiAuthoringBundle",
+          "created": false,
+          "createdDate": "2027-01-01T01:24:49.000Z",
+          "deleted": false,
+          "fileName": "aiAuthoringBundles/Check_Agent_1",
+          "fullName": "Check_Agent_1",
+          "problem": "In field: DeveloperName - no BotVersion named Check_Agent.v1 found",
+          "problemType": "Error",
+          "success": false
+        }
+      ],
+      "componentSuccesses": [
+        {
+          "changed": true,
+          "componentType": "",
+          "created": false,
+          "createdDate": "2027-01-01T01:24:49.000Z",
+          "deleted": false,
+          "fileName": "package.xml",
+          "fullName": "package.xml",
+          "success": true
+        }
+      ],
+      "runTestResult": {
+        "numFailures": 0,
+        "numTestsRun": 0,
+        "totalTime": 0,
+        "codeCoverage": [],
+        "codeCoverageWarnings": [],
+        "failures": [],
+        "flowCoverage": [],
+        "flowCoverageWarnings": [],
+        "successes": []
+      }
+    },
+    "done": true,
+    "id": "0Af000000000000AAA",
+    "ignoreWarnings": false,
+    "lastModifiedDate": "2027-01-01T01:24:49.000Z",
+    "numberComponentErrors": 4,
+    "numberComponentsDeployed": 0,
+    "numberComponentsTotal": 4,
+    "numberFiles": "14",
+    "numberTestErrors": 0,
+    "numberTestsCompleted": 0,
+    "numberTestsTotal": 0,
+    "rollbackOnError": true,
+    "runTestsEnabled": false,
+    "startDate": "2027-01-01T01:24:49.000Z",
+    "status": "Failed",
+    "success": false,
+    "zipSize": 11684,
+    "deployExtensionResults": [],
+    "files": [
+      {
+        "fullName": "Check_Agent",
+        "type": "AiAgentDefinition",
+        "state": "Failed",
+        "problemType": "Error",
+        "filePath": "/project/force-app/main/default/aiAgents/Check_Agent.aiAgentDefinition-meta.xml",
+        "error": "AiAgentDefinition 'Check_Agent' cannot be deployed in the same package as Bot 'Check_Agent'; both define the same agent."
+      },
+      {
+        "fullName": "Check_Agent#1",
+        "type": "AiAgentDefinitionVersion",
+        "state": "Failed",
+        "problemType": "Error",
+        "filePath": "/project/force-app/main/default/aiAgentDefinitionVersions/Check_Agent#1/Check_Agent#1.aiAgentDefinitionVersion-meta.xml",
+        "error": "AiAgentDefinitionVersion 'Check_Agent#1' cannot be deployed in the same package as BotVersion 'Check_Agent.v1'; both define the same agent version."
+      },
+      {
+        "fullName": "Check_Agent_1",
+        "type": "AiAuthoringBundle",
+        "state": "Failed",
+        "problemType": "Error",
+        "filePath": "/project/force-app/main/default/aiAuthoringBundles/Check_Agent_1/Check_Agent_1.bundle-meta.xml",
+        "error": "In field: DeveloperName - no BotVersion named Check_Agent.v1 found"
+      },
+      {
+        "fullName": "Check_Agent",
+        "type": "Bot",
+        "state": "Failed",
+        "problemType": "Error",
+        "filePath": "/project/force-app/main/default/bots/Check_Agent/Check_Agent.bot-meta.xml",
+        "error": "Bot: Bot 'Check_Agent' cannot be deployed in the same package as AiAgentDefinition 'Check_Agent'; both define the same agent."
+      }
+    ],
+    "replacements": {
+      "/project/force-app/main/default/bots/Check_Agent/Check_Agent.bot-meta.xml": [
+        "/agent\\.source@example\\.com/g"
+      ],
+      "/project/force-app/main/default/aiAgents/Check_Agent.aiAgentDefinition-meta.xml": [
+        "/agent\\.source@example\\.com/g"
+      ],
+      "/project/force-app/main/default/aiAuthoringBundles/Check_Agent_1/Check_Agent_1.agent": [
+        "/agent\\.source@example\\.com/g"
+      ]
+    },
+    "zipFileCount": 14,
+    "deployUrl": "https://example.invalid/"
+  },
+  "warnings": []
+}

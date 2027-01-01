@@ -423,7 +423,9 @@ describe('sfdt monitor backup --commit --push', () => {
     change(({ types }) => delete types.ApexClass.Alpha);
     project.backup(['--push'], { cwd: other });
     const tip = remoteTip();
+    change(({ types }) => delete types.ApexClass.Beta);
     project.backup();
+    expect(project.git('rev-parse', BRANCH).trim()).not.toBe(tip.trim());
     project.sfCalls();
     const { code, result } = project.backup(['--push']);
     expect(code).toBe(1);

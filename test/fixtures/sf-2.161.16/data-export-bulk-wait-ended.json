@@ -1,0 +1,10 @@
+{
+  "name": "JobPollingTimeoutError",
+  "message": "Polling timed out after 60000ms. Job Id = 750000000000039AAA",
+  "exitCode": 1,
+  "context": "DataExportBulk",
+  "warnings": [],
+  "code": "1",
+  "status": 1,
+  "commandName": "DataExportBulk"
+}

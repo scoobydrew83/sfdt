@@ -186,6 +186,13 @@ describe('parseQualityLines', () => {
     expect(result.violations).toHaveLength(0);
   });
 
+  it('reads the last result in the output, because text from the repository can come before it', () => {
+    const real = { violations: [{ rule: 'ApexCRUD', engine: 'pmd', severity: 1 }] };
+    const result = parseQualityLines(['{"violations":[]}', JSON.stringify(real), 'failing']);
+    expect(result.status).toBe('FAIL');
+    expect(result.violations).toHaveLength(1);
+  });
+
   it('U179: does not read the retired Code Analyzer v4 (sf scanner) result as violations', () => {
     const v4 = {
       result: [

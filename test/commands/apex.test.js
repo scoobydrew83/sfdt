@@ -17,6 +17,7 @@ vi.mock('../../src/lib/apex-runner.js', () => ({
   runAnonymous: vi.fn(),
   DEFAULT_DEBUG_LEVEL: 'SFDT_Trace',
 }));
+vi.mock('../../src/lib/apex-capture.js', () => ({ captureApex: vi.fn() }));
 vi.mock('../../src/lib/exit-codes.js', () => ({ resolveExitCode: vi.fn(() => 1) }));
 vi.mock('ora', () => ({
   default: vi.fn(() => ({ start: vi.fn().mockReturnThis(), succeed: vi.fn().mockReturnThis(), fail: vi.fn().mockReturnThis() })),
@@ -32,6 +33,7 @@ import {
   watchLogs,
   runAnonymous,
 } from '../../src/lib/apex-runner.js';
+import { captureApex } from '../../src/lib/apex-capture.js';
 import { registerApexCommand } from '../../src/commands/apex.js';
 
 function createProgram() {
@@ -83,6 +85,29 @@ describe('apex trace', () => {
   it('stops trace flags with --all', async () => {
     await runJson(['apex', 'trace', 'stop', '--all', '--json']);
     expect(stopTrace).toHaveBeenCalledWith('dev', { user: undefined, all: true });
+  });
+
+  it('U124: start and stop pass --class and --trigger to the runner', async () => {
+    await runJson(['apex', 'trace', 'start', '--class', 'XtwoCalc', '--duration', '30', '--json']);
+    expect(startTrace).toHaveBeenLastCalledWith('dev', { user: undefined, className: 'XtwoCalc', triggerName: undefined, durationMinutes: 30, debugLevel: 'SFDT_Trace' });
+    await runJson(['apex', 'trace', 'start', '--trigger', 'AccountTrigger', '--json']);
+    expect(startTrace.mock.calls[1][1]).toMatchObject({ triggerName: 'AccountTrigger' });
+    await runJson(['apex', 'trace', 'stop', '--class', 'XtwoCalc', '--json']);
+    expect(stopTrace).toHaveBeenLastCalledWith('dev', { user: undefined, all: false, className: 'XtwoCalc', triggerName: undefined });
+    await runJson(['apex', 'trace', 'stop', '--trigger', 'AccountTrigger', '--json']);
+    expect(stopTrace.mock.calls[1][1]).toMatchObject({ triggerName: 'AccountTrigger' });
+  });
+
+  it('U124: the help and the result of a class flag say that a user flag is still needed to get a log', async () => {
+    const start = createProgram().commands[0].commands.find((c) => c.name() === 'trace').commands.find((c) => c.name() === 'start');
+    expect(start.helpInformation().replace(/\s+/g, ' ')).toMatch(/sets the log levels of that code.*user trace flag is still needed to get a log/i);
+    startTrace.mockResolvedValue({ org: 'dev', user: null, class: 'XtwoCalc', logType: 'CLASS_TRACING', traceFlagId: '7tf9', debugLevel: 'SFDT_Trace', expirationDate: 'x' });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'apex', 'trace', 'start', '--class', 'XtwoCalc']);
+    const text = log.mock.calls.map((c) => String(c[0])).join('\n');
+    log.mockRestore();
+    expect(text).toContain('class XtwoCalc');
+    expect(text).toMatch(/user trace flag/);
   });
 
   it('errors as JSON when no org is configured', async () => {
@@ -144,6 +169,13 @@ describe('apex run', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
+  it('U123: --debug-level and a repeated --category-level are passed to the runner', async () => {
+    await runJson(['apex', 'run', '--file', 'a.apex', '--debug-level', 'DETAIL', '--json']);
+    expect(runAnonymous).toHaveBeenLastCalledWith('dev', { file: 'a.apex', code: undefined, debugLevel: 'DETAIL', categoryLevels: undefined });
+    await runJson(['apex', 'run', '--file', 'a.apex', '--category-level', 'Apex_code=FINEST', '--category-level', 'Db=NONE', '--json']);
+    expect(runAnonymous).toHaveBeenLastCalledWith('dev', { file: 'a.apex', code: undefined, debugLevel: undefined, categoryLevels: ['Apex_code=FINEST', 'Db=NONE'] });
+  });
+
   it('sets a non-zero exit code when the Apex failed', async () => {
     runAnonymous.mockResolvedValue({ org: 'dev', success: false, compiled: false, compileProblem: 'bad', line: 1, column: 2 });
     const out = await runJson(['apex', 'run', '--file', 'scripts/x.apex', '--json']);
@@ -165,6 +197,85 @@ describe('apex run', () => {
     expect(errSpy.mock.calls.map((c) => String(c[0])).join('\n')).toContain('System.NullPointerException');
     expect(process.exitCode).toBe(1);
     errSpy.mockRestore();
+  });
+});
+
+describe('apex capture', () => {
+  const captured = (extra = {}) => ({
+    result: {
+      org: 'dev', user: 'admin@example.com', exitCode: 0, signal: null, commandError: null,
+      traceFlag: { id: '7tf1', created: true, deleted: true }, logDir: '/p/logs/apex-capture/x', logs: [], limits: [], limitsNote: 'No debug log of admin@example.com was found for the time the command ran.',
+      ...extra,
+    },
+    warnings: [],
+  });
+
+  it('G21: everything after -- is the command, and the options before it are sfdt\'s', async () => {
+    captureApex.mockResolvedValue(captured());
+    const out = await runJson(['apex', 'capture', '--org', 'qa', '--user', 'u@x.com', '--level', 'Mine', '--duration', '5', '--wait', '3', '--max', '7', '--json', '--', 'sf', 'apex', 'run', '--file', 'a.apex', '--json', '--org', 'other']);
+    expect(captureApex).toHaveBeenCalledWith('qa', expect.objectContaining({
+      command: ['sf', 'apex', 'run', '--file', 'a.apex', '--json', '--org', 'other'],
+      user: 'u@x.com',
+      debugLevel: 'Mine',
+      durationMinutes: 5,
+      waitSeconds: 3,
+      maxLogs: 7,
+      projectRoot: '/p',
+      logDir: '/p/logs',
+      childStdout: 2,
+    }));
+    expect(out).toMatchObject({ status: 0, result: { org: 'dev', exitCode: 0 }, warnings: [] });
+  });
+
+  it('G21: the exit code and the status of the envelope are the command\'s, and the warnings are in the envelope', async () => {
+    captureApex.mockResolvedValue({ ...captured({ exitCode: 3 }), warnings: ['The trace flag ran out'] });
+    const out = await runJson(['apex', 'capture', '--json', '--', 'false']);
+    expect(out).toMatchObject({ status: 3, result: { exitCode: 3 }, warnings: ['The trace flag ran out'] });
+    expect(process.exitCode).toBe(3);
+  });
+
+  it('G21: without --json the output of the command keeps stdout to itself and the summary goes to stderr', async () => {
+    captureApex.mockResolvedValue({
+      ...captured({
+        exitCode: 2,
+        logs: [{ id: '07L1', operation: 'Api', status: 'Success', lengthBytes: 9 }],
+        limits: [
+          { namespace: '(default)', name: 'Number of SOQL queries', used: 3, limit: 100, logId: '07L1' },
+          { namespace: '(default)', name: 'Number of DML rows', used: 0, limit: 10000, logId: '07L1' },
+        ],
+        limitsNote: null,
+      }),
+      warnings: ['Careful'],
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'apex', 'capture', '--', 'sf', 'apex', 'run']);
+    const text = err.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+    err.mockRestore();
+    expect(captureApex.mock.calls[0][1].childStdout).toBe('inherit');
+    expect(text).toContain('Careful');
+    expect(text).toContain('1 debug log(s) of admin@example.com saved in');
+    expect(text).toContain('Number of SOQL queries: 3 out of 100');
+    expect(text).not.toContain('Number of DML rows');
+    expect(process.exitCode).toBe(2);
+  });
+
+  it('G21: says so when no limits were in the log', async () => {
+    captureApex.mockResolvedValue(captured({ logs: [{ id: '07L1' }], limitsNote: 'No limits were in the log: the debug level needs Apex profiling at INFO or finer to write them.' }));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'apex', 'capture', '--', 'true']);
+    const text = err.mock.calls.map((c) => String(c[0])).join('\n');
+    err.mockRestore();
+    expect(text).toContain('No limits were in the log');
+    expect(text).not.toContain('Governor limits');
+  });
+
+  it('G21: a command without -- before it is refused and nothing runs', async () => {
+    const out = await runJson(['apex', 'capture', 'sf', 'apex', 'run', '--json']);
+    expect(out).toMatchObject({ status: 1, message: expect.stringMatching(/Put "--" before the command/) });
+    expect(captureApex).not.toHaveBeenCalled();
   });
 });
 

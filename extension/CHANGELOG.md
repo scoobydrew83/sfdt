@@ -4,6 +4,17 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+## [0.21.1] - 2027-01-01
+
+Works with the same `@sfdt/cli` versions as 0.21.0.
+
+### Fixed
+
+- **Links to Setup open in sandboxes and in Developer Edition, scratch, Trailhead, demo, patch and free orgs.** The
+  links left out the partition of the address, so a sandbox led to `acme--uat.my.salesforce-setup.com` and not to
+  `acme--uat.sandbox.my.salesforce-setup.com`, the address Salesforce gives it. This covers the Flows and Process
+  Automation Settings tabs, the command palette and the quality results.
+
 ## [0.21.0] - 2026-12-31
 
 Works with `@sfdt/cli` 0.27.0 or later. Activating, deactivating, deploying and rolling back a flow

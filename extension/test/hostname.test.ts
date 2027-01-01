@@ -145,6 +145,18 @@ describe('the partition of a My Domain host', () => {
     expect(mySalesforceHostname(`acme.${partition}.lightning.force.com`)).not.toBe('acme.my.salesforce.com');
   });
 
+  it.each(PARTITIONS)('the Setup host of an org in the %s partition keeps the partition', (partition) => {
+    const setup = `acme.${partition}.my.salesforce-setup.com`;
+    expect(setupHostname(`acme.${partition}.lightning.force.com`)).toBe(setup);
+    expect(setupHostname(`acme.${partition}.my.salesforce.com`)).toBe(setup);
+    expect(setupHostname(setup)).toBe(setup);
+  });
+
+  it('the Setup host of a sandbox has the form Salesforce documents', () => {
+    expect(setupHostname('acme--uat.sandbox.lightning.force.com')).toBe('acme--uat.sandbox.my.salesforce-setup.com');
+    expect(setupHostname('gov--uat.sandbox.lightning.force.mil')).toBe('gov--uat.sandbox.my.salesforce-setup.mil');
+  });
+
   it.each(PARTITIONS)('U136: the Lightning host of acme.%s.my.salesforce.com keeps the partition', (partition) => {
     expect(lightningHostname(`acme.${partition}.my.salesforce.com`)).toBe(`acme.${partition}.lightning.force.com`);
   });

@@ -800,6 +800,26 @@ describe('smartDeployOutcome', () => {
     expect(outcome({}).notDeleted).toEqual([]);
   });
 
+  it('G15: carries the agent checks, published and activated versions, and fails on a failed agent action', () => {
+    const prep = { addCount: 1, delCount: 0, removed: [], unknown: [], tests: [], testLevel: 'NoTestRun', testReason: 'r' };
+    const outcome = (agents) => smartDeployOutcome({ options: {}, org: 'dev', base: 'main', head: 'HEAD', prep, ok: true, agents });
+    const checks = { mode: 'block', blocked: false, problems: [], warnings: [], notChecked: [] };
+    const activated = [{ agent: 'Good_Agent', version: 2, status: 'activated' }];
+
+    expect('agents' in outcome(null)).toBe(false);
+    expect(outcome({ checks, published: [], activated, failure: null })).toMatchObject({
+      ok: true,
+      failure: null,
+      agents: { checks, published: [], activated },
+    });
+
+    const failure = 'The metadata was deployed, but version 2 of Good_Agent was not activated: no';
+    const failed = outcome({ checks, published: [], activated: [{ ...activated[0], status: 'failed' }], failure });
+    expect(failed.ok).toBe(false);
+    expect(failed.failure).toBe(failure);
+    expect(Object.keys(failed.agents)).toEqual(['checks', 'published', 'activated']);
+  });
+
   it('U176: carries the delta counts, test level, production flag and validation job id', () => {
     const outcome = smartDeployOutcome({
       options: { dryRun: true },

@@ -24,6 +24,8 @@ record_result() {
     esac
 }
 
+print_warning "scripts/ops/smoke.sh is deprecated: sfdt smoke no longer runs it. sfdt smoke now runs the Apex test engine of sfdt test with smokeTests.testClasses and then checks deployment.keyClasses. This script will be removed in a later release; call sfdt smoke instead." >&2
+
 print_header "Post-Deployment Smoke Tests: ${PROJECT_NAME}"
 require_jq || exit 1
 

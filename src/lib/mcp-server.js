@@ -82,16 +82,19 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_quality',
-    description: 'Run Salesforce Code Analyzer on the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results.',
+    description: 'Run Salesforce Code Analyzer on every package directory of the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results. Returns the stored scan: status (PASS, FAIL or SKIPPED; a scan that did not run is SKIPPED, never PASS), summary by severity and violations. With severityThreshold, a violation at or above it or a scan that did not run is an error.',
     inputSchema: {
       type: 'object',
       properties: {
+        ruleSelector: { type: 'array', items: { type: 'string' }, description: 'Code Analyzer rule selectors to run in place of its Recommended set, e.g. ["pmd:Security"]. A selector that matches no rule gives SKIPPED.' },
+        severityThreshold: { type: 'number', description: 'Fail on violations of this severity or worse, 1 (Critical) to 5 (Info). Default: quality.severityThreshold of the config, else none. 0 turns the threshold of the config off for this run.' },
         fixPlan: { type: 'boolean', description: 'Also ask the configured AI provider for a plan to fix what was found; it is in "output". A single answer, never an interactive session.' },
         apexGuru: { type: 'boolean', description: 'Run only the ApexGuru org-side analysis check (license/edition-gated; degrades to skipped, never an error).' },
         org: { type: 'string', description: 'Target org alias for the ApexGuru check (defaults to the configured defaultOrg).' }
       }
     },
     examples: [
+      { description: 'Scan and fail on violations of severity High or worse', input: { severityThreshold: 2 } },
       { description: 'Generate an AI fix plan for the findings', input: { fixPlan: true } },
       { description: 'Run the ApexGuru org-side analysis against the dev sandbox', input: { apexGuru: true, org: 'dev' } }
     ]
@@ -208,6 +211,8 @@ export const TOOLS = [
         smart: { type: 'boolean', description: 'Smart delta deploy: only metadata changed between deltaBase and deltaHead, with smart test selection.' },
         deltaBase: { type: 'string', description: 'Base git ref for smart delta (default: config or "main").' },
         deltaHead: { type: 'string', description: 'Head git ref for smart delta (default: HEAD).' },
+        publishAgents: { type: 'boolean', description: 'With smart=true: after a successful deploy, publish each changed draft AiAuthoringBundle of the delta. A publish creates a new agent version.' },
+        activateAgents: { type: 'boolean', description: 'With smart=true: after a successful deploy, activate the highest version deployed or published for each agent of the delta. The version that was live is deactivated.' },
         confirmExecution: { type: 'boolean', description: 'Must be set to true to acknowledge safety and execute.' }
       },
       required: ['targetOrg', 'confirmExecution']
@@ -814,17 +819,19 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_data_export',
-    description: 'Export a configured data set from the org and WRITE the records into data files of the project, over an earlier export. Changes no org. Not offered in read-only mode.',
+    description: 'Export a configured data set from the org and WRITE the records into data files of the project, over an earlier export: a tree data set as record files with a plan, a bulk data set (bulk.json operations with a "query") as CSV over Bulk API v2. A bulk export that does not finish within the wait is an error that names the job, and its file is not written. Changes no org. Not offered in read-only mode.',
     inputSchema: {
       type: 'object',
       properties: {
         set: { type: 'string', description: 'Data set name (from config).' },
-        org: { type: 'string', description: 'Org alias. Defaults to config defaultOrg.' }
+        org: { type: 'string', description: 'Org alias. Defaults to config defaultOrg.' },
+        wait: { type: 'integer', minimum: 0, description: 'For a bulk data set: minutes to wait for each export job. Defaults to config data.bulk.waitMinutes (10).' }
       },
       required: ['set']
     },
     examples: [
-      { description: 'Export the accounts data set from the dev org', input: { set: 'accounts', org: 'dev' } }
+      { description: 'Export the accounts data set from the dev org', input: { set: 'accounts', org: 'dev' } },
+      { description: 'Export the bulk data set seed as CSV, waiting up to 30 minutes for each job', input: { set: 'seed', org: 'dev', wait: 30 } }
     ]
   },
   {
@@ -905,13 +912,15 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_apex_trace',
-    description: 'Start or stop Apex debug trace flags: writes TraceFlag records in the org. Mutating — requires confirmExecution. To list them, use sfdt_apex_trace_list.',
+    description: 'Start or stop Apex debug trace flags: writes TraceFlag records in the org, for a user or for one Apex class or trigger. A flag for a class or trigger sets the log levels of that code; a user trace flag is still needed to get a log. Mutating — requires confirmExecution. To list them, use sfdt_apex_trace_list.',
     inputSchema: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['start', 'stop'], description: 'Start or stop trace flags.' },
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         user: { type: 'string', description: 'Username to trace / stop tracing (defaults to the authenticated user).' },
+        class: { type: 'string', description: 'Apex class name: start or stop the CLASS_TRACING flag of this class in place of a user flag. Not together with user, trigger or all.' },
+        trigger: { type: 'string', description: 'Apex trigger name: start or stop the CLASS_TRACING flag of this trigger in place of a user flag. Not together with user, class or all.' },
         duration: { type: 'number', description: 'start only: trace window in minutes (max 1440).' },
         debugLevel: { type: 'string', description: 'start only: DebugLevel DeveloperName (default SFDT_Trace, created if missing).' },
         all: { type: 'boolean', description: 'stop only: delete every USER_DEBUG trace flag in the org.' },
@@ -921,25 +930,29 @@ export const TOOLS = [
     },
     examples: [
       { description: 'Start a 30-minute trace for a user', input: { action: 'start', org: 'dev', user: 'admin@example.com', duration: 30, confirmExecution: true } },
-      { description: 'Stop the authenticated user\'s trace flags', input: { action: 'stop', org: 'dev', confirmExecution: true } }
+      { description: 'Stop the authenticated user\'s trace flags', input: { action: 'stop', org: 'dev', confirmExecution: true } },
+      { description: 'Set the log levels of one Apex class for 30 minutes', input: { action: 'start', org: 'dev', class: 'AccountService', duration: 30, confirmExecution: true } }
     ]
   },
   {
     name: 'sfdt_apex_run',
-    description: 'Execute Anonymous Apex in the org from a file or inline code. Mutating (the code runs with the authenticated user\'s permissions) — requires confirmExecution.',
+    description: 'Execute Anonymous Apex in the org from a file or inline code, and return the debug log of the run with the result. debugLevel or categoryLevels set what that log holds, unless the user has an active trace flag: then the flag\'s levels apply. Mutating (the code runs with the authenticated user\'s permissions) — requires confirmExecution.',
     inputSchema: {
       type: 'object',
       properties: {
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         file: { type: 'string', description: 'Path to an Apex code file (relative to the project root).' },
         apexCode: { type: 'string', description: 'Inline Apex code (used when no file is given).' },
+        debugLevel: { type: 'string', description: 'Level of the returned debug log: NONE, DEBUGONLY, DB, PROFILING, CALLOUT or DETAIL. Not together with categoryLevels.' },
+        categoryLevels: { type: 'array', items: { type: 'string' }, description: 'Log level per category of the returned debug log, each as Category=Level (for example "Apex_code=FINEST", "Db=FINE"). Not together with debugLevel.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to execute code in the org.' }
       },
       required: ['confirmExecution']
     },
     examples: [
       { description: 'Run an Apex script file against the dev org', input: { org: 'dev', file: 'scripts/apex/reset-flags.apex', confirmExecution: true } },
-      { description: 'Run a one-liner inline', input: { apexCode: 'System.debug(UserInfo.getUserName());', confirmExecution: true } }
+      { description: 'Run a one-liner inline', input: { apexCode: 'System.debug(UserInfo.getUserName());', confirmExecution: true } },
+      { description: 'Run a script and get a detailed debug log back', input: { org: 'dev', file: 'scripts/apex/reset-flags.apex', debugLevel: 'DETAIL', confirmExecution: true } }
     ]
   },
   {
@@ -1170,6 +1183,8 @@ function smartDeployArgs(args, { validate = false } = {}) {
   if (args.targetOrg) cliArgs.push('--org', args.targetOrg);
   if (args.deltaBase) cliArgs.push('--delta-base', args.deltaBase);
   if (args.deltaHead) cliArgs.push('--delta-head', args.deltaHead);
+  if (!validate && args.publishAgents) cliArgs.push('--publish-agents');
+  if (!validate && args.activateAgents) cliArgs.push('--activate-agents');
   return cliArgs;
 }
 
@@ -1663,7 +1678,10 @@ export class SfdtMcpServer {
         assertSetName(args.set);
         const cliArgs = ['data', 'export', args.set, '--json'];
         if (args.org) cliArgs.push('--org', args.org);
-        return this.#runJson(name, cliArgs);
+        if (args.wait != null) cliArgs.push('--wait', String(args.wait));
+        const exported = await this.#runJson(name, cliArgs);
+        // GUARD(test: test/lib/mcp-org-tools.test.js::U127: an export that did not finish in time is a tool error that names the job): the tool changes no org, so a failed run of it would otherwise come back as a success
+        return exported instanceof ToolOutcome && exported.payload?.errorCount > 0 ? new ToolOutcome(exported.payload, true) : exported;
       }
 
       case 'sfdt_data_import': {
@@ -1729,6 +1747,8 @@ export class SfdtMcpServer {
         const cliArgs = ['apex', 'trace', action, '--json'];
         if (args.org) cliArgs.push('--org', args.org);
         if (args.user) cliArgs.push('--user', args.user);
+        if (args.class) cliArgs.push('--class', args.class);
+        if (args.trigger) cliArgs.push('--trigger', args.trigger);
         if (action === 'start' && args.duration != null) cliArgs.push('--duration', String(args.duration));
         if (action === 'start' && args.debugLevel) cliArgs.push('--level', args.debugLevel);
         if (action === 'stop' && args.all) cliArgs.push('--all');
@@ -1742,6 +1762,10 @@ export class SfdtMcpServer {
         if (!args.file && !args.apexCode) {
           throw new Error('Provide "file" (a path in the project) or "apexCode" (inline Apex).');
         }
+        const categoryLevels = Array.isArray(args.categoryLevels) ? args.categoryLevels : [];
+        if (args.debugLevel && categoryLevels.length > 0) {
+          throw new Error('Pass debugLevel or categoryLevels, not both. Nothing was run.');
+        }
         // GUARD(test: test/lib/mcp-server.test.js::rejects an absolute file for sfdt_apex_run despite confirmExecution): sf opens the file itself, so a symlink must be refused before
         let apexFile = args.file ? await resolveForExternalRead(projectRoot, args.file, 'file') : null;
         let tmpDir = null;
@@ -1753,6 +1777,8 @@ export class SfdtMcpServer {
         try {
           const cliArgs = ['apex', 'run', '--file', apexFile, '--json'];
           if (args.org) cliArgs.push('--org', args.org);
+          if (args.debugLevel) cliArgs.push('--debug-level', args.debugLevel);
+          for (const entry of categoryLevels) cliArgs.push('--category-level', entry);
           // GUARD(test: test/lib/mcp-hardening.test.js::U158, U159: the file with the code is there when the command runs, also after a): without await the file is deleted before sf reads it
           return await this.#runJson(name, cliArgs);
         } finally {
@@ -1840,6 +1866,8 @@ export class SfdtMcpServer {
           );
         }
         const cmdArgs = ['quality'];
+        for (const selector of [args.ruleSelector ?? []].flat()) cmdArgs.push('--rule-selector', String(selector));
+        if (args.severityThreshold !== undefined) cmdArgs.push('--severity-threshold', String(args.severityThreshold));
         if (args.fixPlan) cmdArgs.push('--fix-plan');
         if (args.apexGuru) cmdArgs.push('--apexguru');
         if (args.org) cmdArgs.push('--org', args.org);
@@ -1952,6 +1980,8 @@ export class SfdtMcpServer {
           throw new Error('A deployment is a potentially destructive action. Pass confirmExecution: true (or call sfdt_validate to validate only).');
         }
 
+        const agentFlag = ['publishAgents', 'activateAgents'].find((flag) => args[flag] && !args.smart);
+        if (agentFlag) throw new Error(`${agentFlag} needs smart: true. Nothing was run.`);
         if (args.smart) return this.#runEnvelope(smartDeployArgs(args));
 
         const env = {

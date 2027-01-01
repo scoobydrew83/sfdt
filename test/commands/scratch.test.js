@@ -51,6 +51,26 @@ describe('scratch command', () => {
     writeSpy.mockRestore();
   });
 
+  it('U128: create passes --target-dev-hub, --edition, --snapshot, --source-org and --release on', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'scratch', 'create', '--target-dev-hub', 'hub', '--edition', 'developer', '--release', 'preview', '--json']);
+    expect(createScratch).toHaveBeenLastCalledWith(expect.any(Object), { targetDevHub: 'hub', edition: 'developer', release: 'preview' });
+    await createProgram().parseAsync(['node', 'sfdt', 'scratch', 'create', '--snapshot', 'nightly', '--json']);
+    expect(createScratch).toHaveBeenLastCalledWith(expect.any(Object), { snapshot: 'nightly' });
+    await createProgram().parseAsync(['node', 'sfdt', 'scratch', 'create', '--source-org', '00D000000000001', '--alias', 'dev', '--json']);
+    expect(createScratch).toHaveBeenLastCalledWith(expect.any(Object), { alias: 'dev', sourceOrg: '00D000000000001' });
+    writeSpy.mockRestore();
+  });
+
+  it('V15: pool fill passes the same flags on', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'scratch', 'pool', 'fill', '--size', '2', '--target-dev-hub', 'hub', '--snapshot', 'nightly', '--release', 'previous', '--json']);
+    expect(ensurePool).toHaveBeenLastCalledWith(expect.any(Object), { desiredSize: 2, targetDevHub: 'hub', snapshot: 'nightly', release: 'previous' });
+    await createProgram().parseAsync(['node', 'sfdt', 'scratch', 'pool', 'fill', '--edition', 'enterprise', '--source-org', '00D000000000001', '--json']);
+    expect(ensurePool).toHaveBeenLastCalledWith(expect.any(Object), { edition: 'enterprise', sourceOrg: '00D000000000001' });
+    writeSpy.mockRestore();
+  });
+
   it('deletes a scratch org with --yes (no prompt)', async () => {
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     await createProgram().parseAsync(['node', 'sfdt', 'scratch', 'delete', 'dev', '--yes', '--json']);

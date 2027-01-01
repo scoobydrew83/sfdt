@@ -17,12 +17,59 @@ export function poolFile(config) {
   return path.join(root, '.sfdt', 'scratch-pool.json');
 }
 
+const DEFAULT_DEFINITION_FILE = 'config/project-scratch-def.json';
+
+const SHAPE_SOURCES = [
+  ['edition', '--edition'],
+  ['snapshot', '--snapshot'],
+  ['sourceOrg', '--source-org'],
+];
+const SHAPE_FLAGS = '--edition, --snapshot and --source-org';
+
+const isSet = (value) => value !== undefined && value !== null && value !== '';
+
+function flagValue(value, what) {
+  const text = String(value);
+  if (text.startsWith('-')) throw new Error(`${what} must not start with "-" (got "${text}").`);
+  return text;
+}
+
 /** Build argv for `sf org create scratch`. */
-export function buildCreateArgs({ definitionFile, alias, durationDays }) {
-  const args = ['org', 'create', 'scratch', '--definition-file', definitionFile, '--json'];
-  if (alias) args.push('--alias', alias);
+export function buildCreateArgs({ definitionFile, alias, durationDays, targetDevHub, edition, snapshot, sourceOrg, release }) {
+  const args = ['org', 'create', 'scratch'];
+  if (isSet(definitionFile)) args.push('--definition-file', flagValue(definitionFile, 'The scratch definition file'));
+  args.push('--json');
+  if (alias) args.push('--alias', flagValue(alias, 'The alias'));
   if (durationDays) args.push('--duration-days', String(durationDays));
+  if (isSet(targetDevHub)) args.push('--target-dev-hub', flagValue(targetDevHub, 'The Dev Hub'));
+  for (const [key, flag] of SHAPE_SOURCES) {
+    const value = { edition, snapshot, sourceOrg }[key];
+    if (isSet(value)) args.push(flag, flagValue(value, `The value of ${flag}`));
+  }
+  if (isSet(release)) args.push('--release', flagValue(release, 'The release'));
   return args;
+}
+
+export function resolveCreateOptions(config, flags = {}) {
+  const fromConfig = config.scratch ?? {};
+  const flagged = SHAPE_SOURCES.filter(([key]) => isSet(flags[key]));
+  if (flagged.length > 1) {
+    throw new Error(`Use only one of ${SHAPE_FLAGS} (got ${flagged.map(([, flag]) => flag).join(' and ')}).`);
+  }
+  const configured = SHAPE_SOURCES.filter(([key]) => isSet(fromConfig[key]));
+  if (flagged.length === 0 && configured.length > 1) {
+    throw new Error(
+      `.sfdt/config.json sets ${configured.map(([key]) => `scratch.${key}`).join(' and ')}, and a scratch org is made from one of them: ` +
+        `keep one, or choose with one of ${SHAPE_FLAGS}.`,
+    );
+  }
+  const [source] = flagged.length > 0 ? flagged : configured;
+  const pick = (key) => (isSet(flags[key]) ? flags[key] : isSet(fromConfig[key]) ? fromConfig[key] : undefined);
+  return {
+    targetDevHub: pick('targetDevHub'),
+    release: pick('release'),
+    ...(source ? { [source[0]]: flagged.length > 0 ? flags[source[0]] : fromConfig[source[0]] } : {}),
+  };
 }
 
 /**
@@ -77,12 +124,17 @@ export function explainCreateFailure(err, env = process.env) {
 }
 
 /** Create a scratch org from the configured definition file. */
-export async function createScratch(config, { alias, durationDays } = {}) {
-  const definitionFile = config.scratch?.definitionFile ?? 'config/project-scratch-def.json';
+export async function createScratch(config, { alias, durationDays, ...flags } = {}) {
+  const how = resolveCreateOptions(config, flags);
+  const configured = config.scratch?.definitionFile ?? DEFAULT_DEFINITION_FILE;
+  const hasShapeSource = SHAPE_SOURCES.some(([key]) => isSet(how[key]));
+  // GUARD(test: test/lib/scratch-pool.test.js::U128: without one of the three the definition file is sent as before, there or not): only an edition, a snapshot or a source org can make an org without the file
+  const definitionFile = hasShapeSource && !(await fs.pathExists(path.resolve(configured))) ? null : configured;
   const duration = durationDays ?? config.scratch?.durationDays ?? 7;
+  const args = buildCreateArgs({ definitionFile, alias, durationDays: duration, ...how });
   let result;
   try {
-    result = await execa('sf', buildCreateArgs({ definitionFile, alias, durationDays: duration }));
+    result = await execa('sf', args);
   } catch (err) {
     throw explainCreateFailure(err) ?? err;
   }
@@ -141,7 +193,8 @@ export function poolDeficit(pool, desiredSize) {
  * Ensure the pool has `desiredSize` scratch orgs, creating any that are missing.
  * @returns {Promise<{created: number, size: number, members: Array}>}
  */
-export async function ensurePool(config, { desiredSize } = {}) {
+export async function ensurePool(config, { desiredSize, ...flags } = {}) {
+  resolveCreateOptions(config, flags);
   const size = desiredSize ?? config.scratch?.poolSize ?? 0;
   const pool = await readPool(config);
   pool.size = size;
@@ -150,7 +203,7 @@ export async function ensurePool(config, { desiredSize } = {}) {
   let created = 0;
   for (let i = 0; i < deficit; i++) {
     const alias = `sfdt-pool-${Date.now()}-${i}`;
-    const org = await createScratch(config, { alias });
+    const org = await createScratch(config, { ...flags, alias });
     pool.members.push({ ...org, alias, createdAt: new Date().toISOString() });
     created++;
   }
