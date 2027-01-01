@@ -220,6 +220,20 @@
           "description": "Send the deploy success/failure notification through the configured channels (smart and standard manifest deploys)"
         },
         {
+          "flags": "--publish-agents",
+          "name": "publishAgents",
+          "required": false,
+          "default": null,
+          "description": "Smart mode: after a successful deploy, publish each changed draft AiAuthoringBundle (sf agent publish authoring-bundle --skip-retrieve)"
+        },
+        {
+          "flags": "--activate-agents",
+          "name": "activateAgents",
+          "required": false,
+          "default": null,
+          "description": "Smart mode: after a successful deploy, activate the highest version deployed or published for each agent (sf agent activate)"
+        },
+        {
           "flags": "--json",
           "name": "json",
           "required": false,
@@ -1113,11 +1127,18 @@
           "description": "Retrieve exactly the metadata of this package.xml, without the cache"
         },
         {
+          "flags": "--agent <Name[#version]>",
+          "name": "agent",
+          "required": false,
+          "default": null,
+          "description": "Retrieve an agent, without the cache: its AiAgentDefinition, its versions (or the one named) and their committed AiAuthoringBundles"
+        },
+        {
           "flags": "--json",
           "name": "json",
           "required": false,
           "default": null,
-          "description": "Emit structured JSON to stdout (with --metadata or --manifest)"
+          "description": "Emit structured JSON to stdout (with --metadata, --manifest or --agent)"
         }
       ],
       "subcommands": [],

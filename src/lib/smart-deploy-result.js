@@ -436,7 +436,7 @@ export function smartInertFlagsWarning(options) {
  * `advisoryGate` are part of the outcome.
  */
 export function smartDeployOutcome({
-  options, org, isProd, base, head, prep, sfArgs = null, sf = null, ok, failure = null, advisories = null, gated = null, cwd,
+  options, org, isProd, base, head, prep, sfArgs = null, sf = null, ok, failure = null, advisories = null, gated = null, agents = null, cwd,
 }) {
   const validation = !!options.dryRun;
   const jobId = sf?.jobId ?? null;
@@ -444,7 +444,7 @@ export function smartDeployOutcome({
   const gateFailed = !!gated?.advisoryGate;
   return {
     validation,
-    ok: ok && !gateFailed,
+    ok: ok && !gateFailed && !agents?.failure,
     ...(advisories
       ? {
           salesforceOk: ok,
@@ -469,11 +469,12 @@ export function smartDeployOutcome({
     sfCommand: sfArgs,
     jobId,
     sfStatus: sf?.sfStatus ?? null,
-    failure: failure ?? (gateFailed ? advisories?.message ?? null : null),
+    failure: failure ?? (gateFailed ? advisories?.message ?? null : null) ?? agents?.failure ?? null,
     // What sf reported, read from its JSON; `report` is the same as the lines a
     // human run prints (the VS Code results show these).
     details,
     report: smartDeployDetailLines({ details, validation, ok, sfStatus: sf?.sfStatus ?? null, jobId, org, cwd }),
     quickDeploy: quickDeployFor({ validation, ok, gateFailed, production: !!isProd, testLevel: prep?.testLevel, jobId, org }),
+    ...(agents ? { agents: { checks: agents.checks, published: agents.published, activated: agents.activated } } : {}),
   };
 }

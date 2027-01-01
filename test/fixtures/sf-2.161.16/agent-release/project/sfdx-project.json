@@ -1,0 +1,1 @@
+{"packageDirectories": [{"path": "force-app", "default": true}], "sourceApiVersion": "68.0", "replacements": [{"glob": "force-app/**/*-meta.xml", "stringToReplace": "agent.source@example.com", "replaceWithEnv": "TARGET_AGENT_USER"}, {"glob": "force-app/**/*.agent", "stringToReplace": "agent.source@example.com", "replaceWithEnv": "TARGET_AGENT_USER"}]}

@@ -60,7 +60,7 @@ export const SFDT_OPTIONS = {
     value: ['--org', '--source-dir', '--delta-base', '--delta-head', '--overwrite-manifest', '--overwrite-guard', '--max-turns'],
     flag: [
       '--skip-preflight', '--dry-run', '--smart', '--prod', '--ai-deps', '--ai-fix',
-      '--pr-comment', '--agent', '--tag', '--create-pr', '--notify', '--json',
+      '--pr-comment', '--agent', '--tag', '--create-pr', '--notify', '--publish-agents', '--activate-agents', '--json',
     ],
   },
   rollback: { value: ['--org', '--manifest', '--confirm-org'], flag: ['--dry-run', '--json'] },

@@ -548,8 +548,8 @@
       "steps": [
         "G15: npx vitest run -t \"G15:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G15:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2027-01-01, branch claude/build-x18-agentforce-release, verified at 838ce87ec24ac66edca99ae90fc866ee2bd8293e: G15: npx vitest run -t \"G15:\" passes; npm test 13107 passed, 10 skipped; lint and contract checks pass. Live in two Developer scratch orgs (API 68.0): an agent pulled, blocked with the wrong agent user, released as version 1 and 2 and activated, a draft published and activated."
     }
   ]
 }

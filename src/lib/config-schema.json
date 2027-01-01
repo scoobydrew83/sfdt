@@ -139,7 +139,8 @@
             "downgradeTestsOnNonProd": { "type": "boolean" },
             "useRelevantTests": { "type": "boolean" },
             "assumeProd": { "type": "boolean" },
-            "overwriteGuard": { "type": "string", "enum": ["off", "warn", "block"] }
+            "overwriteGuard": { "type": "string", "enum": ["off", "warn", "block"] },
+            "agentChecks": { "type": "string", "enum": ["block", "warn", "off"] }
           }
         },
         "advisories": {
