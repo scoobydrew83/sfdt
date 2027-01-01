@@ -75,7 +75,6 @@ describe('sf-test, sf-pmd-scan and sf-flow-review skills (thin-wrap)', () => {
     expect(test).toContain('platform-apex-test-run');
     expect(test).toContain('platform-apex-test-generate');
     expect(test).toContain('/plugin install salesforce-development@claude-plugins-official');
-    // Generic how-to-write-tests material is a short checklist now, not full sample classes.
     expect(test).not.toMatch(/^## Test Data Factory Pattern/m);
     expect(test).not.toContain('public static List<Contact> createContacts');
     expect(test).not.toMatch(/^## Common Coverage Gaps to Check/m);
@@ -88,7 +87,6 @@ describe('sf-test, sf-pmd-scan and sf-flow-review skills (thin-wrap)', () => {
     expect(test).toContain('sfdt coverage --org <alias>');
     expect(test).toMatch(/^sf apex run test \\$/m);
     expect(test).toContain('sf apex get test');
-    // Agents without Salesforce's pack still get the test-writing standards, in short form.
     const standards = section(test, 'Test Class Standards');
     for (const rule of ['@testSetup', '200', 'Test.startTest()', 'Assert.areEqual', 'SeeAllData=false']) {
       expect(standards).toContain(rule);
@@ -104,7 +102,6 @@ describe('sf-test, sf-pmd-scan and sf-flow-review skills (thin-wrap)', () => {
     expect(flow).toContain('sfdt flow scan --org <alias> --json');
     expect(flow).toContain('sfdt flow conflicts --org <alias> --json');
     expect(flow).toContain('sf code-analyzer run --rule-selector flow');
-    // The Flow review checklist has no official counterpart: it stays in full.
     for (const heading of ['### CRITICAL Issues', '#### Missing Fault Paths', '## Output Format']) {
       expect(flow).toContain(heading);
     }

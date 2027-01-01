@@ -8,7 +8,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 
 const GRANT_FORMS = [
   /allowedTools\s*:\s*\[[^\]]*\]/g,
-  /--allowedTools['"]?\s*,?\s*['"][^'"]*['"]/g, // shell or argv: --allowedTools "Bash(git*)"
+  /--allowedTools['"]?\s*,?\s*['"][^'"]*['"]/g,
 ];
 const FORBIDDEN = /Bash\(\s*(git|gh)\b/;
 

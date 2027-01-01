@@ -623,7 +623,7 @@ export async function writeMappedCsv(srcPath, destPath, fieldMap, { root = path.
         return;
       }
       let line = pending.slice(0, nl);
-      const rest = pending.slice(nl); // keeps the newline
+      const rest = pending.slice(nl);
       const carriage = line.endsWith('\r');
       if (carriage) line = line.slice(0, -1);
       header = mapCsvHeader(line, fieldMap);

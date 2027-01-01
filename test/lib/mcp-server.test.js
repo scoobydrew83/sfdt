@@ -568,7 +568,6 @@ describe('SfdtMcpServer', () => {
       expect(argv).toEqual(expect.arrayContaining(['deploy', '--skip-preflight']));
       expect(argv).not.toContain('--dry-run');
       expect(execa.mock.calls.at(-1)[2].env.SFDT_DRY_RUN).toBe('true');
-      // Per-run deploy inputs are blanked: an exported value cannot turn the validation into a deployment.
       expect(execa.mock.calls.at(-1)[2].env.SFDT_DEPLOY_SOURCE_DIR).toBe('');
       expect(execa.mock.calls.at(-1)[2].env.SFDT_VALIDATION_JOB_ID).toBe('');
       expect(JSON.parse(result.content[0].text)).toMatchObject({ status: 0, result: { validated: true, jobId: '0Af000000000001AAA' } });
@@ -868,7 +867,6 @@ describe('SfdtMcpServer', () => {
     });
 
     it('U161: sfdt_notify runs notify snapshot --json and returns the parsed result', async () => {
-      // The shape `sfdt notify snapshot --json` really prints (emitJson envelope).
       const envelope = {
         status: 0,
         result: { type: 'audit', org: 'dev', severity: 'warn', attempted: ['slack'], sent: ['slack'], failed: [] },
@@ -1148,7 +1146,6 @@ describe('MCP tool examples (advanced tool use)', () => {
 
   it('every multi-parameter MCP tool defines a non-empty examples array', () => {
     const inScope = TOOLS.filter(isInScope);
-    // Guard: if this drops to zero the predicate is broken, not satisfied.
     expect(inScope.length).toBeGreaterThan(0);
 
     for (const tool of inScope) {
@@ -1159,26 +1156,21 @@ describe('MCP tool examples (advanced tool use)', () => {
       expect(tool.examples.length, `${tool.name} needs at least one example`).toBeGreaterThan(0);
 
       for (const ex of tool.examples) {
-        // Non-empty, human-readable description.
         expect(typeof ex.description, `${tool.name} example.description`).toBe('string');
         expect(ex.description.trim().length, `${tool.name} example.description non-empty`).toBeGreaterThan(0);
 
-        // Non-empty input object — no placeholder {} examples.
         expect(ex.input && typeof ex.input === 'object' && !Array.isArray(ex.input), `${tool.name} example.input is an object`).toBe(true);
         const keys = Object.keys(ex.input);
         expect(keys.length, `${tool.name} example.input non-empty`).toBeGreaterThan(0);
 
-        // Every input key is a declared property (catches typos / invented params).
         for (const key of keys) {
           expect(props[key], `${tool.name} example uses undeclared param "${key}"`).toBeDefined();
         }
 
-        // Required params must be present (examples must be actually runnable).
         for (const req of required) {
           expect(keys, `${tool.name} example missing required param "${req}"`).toContain(req);
         }
 
-        // Enum values must be valid; array-typed params must be arrays.
         for (const key of keys) {
           const schema = props[key];
           if (Array.isArray(schema.enum)) {

@@ -463,7 +463,6 @@ describe('checkOauthFlows', () => {
   it('U111: every OAuth login subtype the org lists is in exactly one table, spelled as the org spells it', () => {
     const subTypes = loginHistoryFixture('picklists').find((f) => f.name === 'LoginSubType').picklist;
     for (const p of subTypes) expect(p.value).toBe(p.label);
-    // Everything but the browser and SOAP subtypes can appear on an OAuth login.
     const oauthRelated = subTypes.map((p) => p.value).filter((v) => !/^(UI |SOAP API)/.test(v));
     const tables = {
       retiring: Object.values(OAUTH_FLOW_LOGIN_SUBTYPES).flat(),
@@ -474,7 +473,6 @@ describe('checkOauthFlows', () => {
       const homes = Object.entries(tables).filter(([, values]) => values.includes(v)).map(([k]) => k);
       expect({ value: v, homes }).toEqual({ value: v, homes: [expect.any(String)] });
     }
-    // And no table holds a value the org does not list.
     for (const v of Object.values(tables).flat()) expect(oauthRelated).toContain(v);
     expect(OAUTH_NON_RETIRING_LOGIN_SUBTYPES).toContain('OAuth JWT Bearer');
     expect(OAUTH_NON_RETIRING_LOGIN_SUBTYPES).not.toContain('OAuth JWT Bearer Token');
@@ -528,7 +526,6 @@ describe('checkOauthFlows', () => {
   });
 
   it('U111: a subtype value from the org is escaped before it goes back into the detail query', async () => {
-    // Normalises to the username-password value, so it is sent back in the IN list.
     orgWith([row({ LoginSubType: "OAuth Username-Password' \\" })]);
     const r = await checkOauthFlows('dev');
     expect(soqlMatching(/LoginSubType IN/)).toContain("IN ('OAuth Username-Password\\' \\\\')");
@@ -540,8 +537,8 @@ describe('checkOauthFlows', () => {
       row({ LoginSubType: 'OAuth Username-Password', LoginTime: '2026-12-10T00:00:00Z' }),
       row({ LoginSubType: 'OAuth Username-Password', LoginTime: '2026-12-12T00:00:00Z', Status: 'Failed: Invalid Password' }),
       row({ UserId: U2, LoginSubType: 'OAuth User-Agent for Hybrid Apps', Application: 'Field App' }),
-      row({ UserId: U2, LoginSubType: 'OAuth Web Server', Application: 'sf CLI' }), // not retiring
-      row({ LoginType: 'Application', LoginSubType: 'UI Username-Password', Application: 'Browser' }), // UI login
+      row({ UserId: U2, LoginSubType: 'OAuth Web Server', Application: 'sf CLI' }),
+      row({ LoginType: 'Application', LoginSubType: 'UI Username-Password', Application: 'Browser' }),
     ], SEES_ALL_LOGINS);
     const r = await checkOauthFlows('dev', { lookbackDays: 30 });
     expect(query.mock.calls[0][1]).toMatch(/LoginSubType/);
@@ -700,7 +697,6 @@ describe('checkOauthFlows', () => {
   });
 
   it('U111: a capped login history is never an all-clear', async () => {
-    // 2000 distinct type, subtype and status groups: the overview hit its cap.
     orgWith(Array.from({ length: 2000 }, (_, i) => row({ LoginSubType: 'OAuth Web Server', Status: `Failed: reason ${i}` })));
     const r = await checkOauthFlows('dev');
     expect(r.status).toBe('warn');
@@ -734,14 +730,13 @@ describe('checkUnusedApex', () => {
       ])
       .mockResolvedValueOnce([{ ApexClassOrTriggerId: 'c1', NumLinesCovered: 10, NumLinesUncovered: 0 }]);
     const r = await checkUnusedApex('dev');
-    // c1 covered, c2 is a test, c3 uncovered → only c3 flagged
     expect(r.findings.map((f) => f.name)).toEqual(['Helper']);
   });
 
   it('skips detection (warn, no findings) when coverage data is empty', async () => {
     query
       .mockResolvedValueOnce([{ Id: 'c1', Name: 'Service', ApiVersion: 58 }])
-      .mockResolvedValueOnce([]); // no ApexCodeCoverageAggregate rows
+      .mockResolvedValueOnce([]);
     const r = await checkUnusedApex('dev');
     expect(r.status).toBe('warn');
     expect(r.findings).toEqual([]);
@@ -764,9 +759,9 @@ describe('checkApiVersions', () => {
   it('aggregates deprecated classes, triggers, and flows with below-floor reasons', async () => {
     detectOrgRelease.mockResolvedValueOnce(null);
     query
-      .mockResolvedValueOnce([{ Name: 'OldClass', ApiVersion: 30 }]) // ApexClass
-      .mockResolvedValueOnce([{ Name: 'OldTrigger', ApiVersion: 28 }]) // ApexTrigger
-      .mockResolvedValueOnce([{ Definition: { DeveloperName: 'Old_Flow' }, ApiVersion: 33 }]); // Flow
+      .mockResolvedValueOnce([{ Name: 'OldClass', ApiVersion: 30 }])
+      .mockResolvedValueOnce([{ Name: 'OldTrigger', ApiVersion: 28 }])
+      .mockResolvedValueOnce([{ Definition: { DeveloperName: 'Old_Flow' }, ApiVersion: 33 }]);
     const r = await checkApiVersions('dev', { minApiVersion: 45 });
     expect(r.status).toBe('warn');
     expect(r.findings).toHaveLength(3);
@@ -786,14 +781,13 @@ describe('checkApiVersions', () => {
   it('raises the floor to ceiling - warnBehind and tags behind-ceiling findings', async () => {
     detectOrgRelease.mockResolvedValueOnce({ release: "Summer '26", apiVersion: 67, preview: false });
     query
-      .mockResolvedValueOnce([{ Name: 'Lagging', ApiVersion: 58 }]) // ApexClass: >= minApi, < 67-5=62
+      .mockResolvedValueOnce([{ Name: 'Lagging', ApiVersion: 58 }])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([]);
     const r = await checkApiVersions('dev', { minApiVersion: 45, warnBehind: 5 });
     expect(r.status).toBe('warn');
     expect(r.findings[0]).toMatchObject({ name: 'Lagging', reason: 'behind-ceiling' });
     expect(r.summary).toContain('below API v62');
-    // the effective floor reached the queries too
     expect(query.mock.calls[0][1]).toContain('ApiVersion < 62');
   });
 
@@ -829,9 +823,8 @@ describe('checkApiVersions', () => {
       return [];
     });
     const r = await checkApiVersions('dev', { minApiVersion: 45 });
-    expect(r.status).toBe('warn'); // never errors the whole check
+    expect(r.status).toBe('warn');
     expect(r.findings).toHaveLength(1);
-    // Only the type that actually failed is named — LWC/Aura succeeded.
     expect(r.summary).toContain('Flow not queryable on this org');
     expect(r.summary).not.toContain('LWC');
   });
@@ -846,7 +839,6 @@ describe('checkApiVersions', () => {
     });
     const r = await checkApiVersions('dev', { minApiVersion: 45 });
     expect(r.status).toBe('warn');
-    // Apex first, then the optional types in declaration order.
     expect(r.findings.map((f) => [f.type, f.name])).toEqual([
       ['ApexClass', 'OldClass'],
       ['LWC', 'oldCmp'],
@@ -865,7 +857,6 @@ describe('checkApiVersions', () => {
     });
     const r = await checkApiVersions('dev', { minApiVersion: 45 });
     expect(r.status).toBe('ok');
-    // Named in declaration order regardless of which rejected first.
     expect(r.summary).toContain('LWC/Aura not queryable on this org');
   });
 
@@ -899,8 +890,8 @@ describe('checkInactiveFlows', () => {
 describe('checkUnusedPermsets', () => {
   it('flags permission sets with no direct or group assignment', async () => {
     query
-      .mockResolvedValueOnce([{ PermissionSetId: 'PS_ASSIGNED' }]) // PermissionSetAssignment
-      .mockResolvedValueOnce([{ PermissionSetId: 'PS_IN_GROUP' }]) // PermissionSetGroupComponent
+      .mockResolvedValueOnce([{ PermissionSetId: 'PS_ASSIGNED' }])
+      .mockResolvedValueOnce([{ PermissionSetId: 'PS_IN_GROUP' }])
       .mockResolvedValueOnce([
         { Id: 'PS_ASSIGNED', Name: 'Assigned', Label: 'Assigned' },
         { Id: 'PS_IN_GROUP', Name: 'Grouped', Label: 'Grouped' },
@@ -936,11 +927,10 @@ describe('checkConnectedApps', () => {
       { Name: 'Locked App', OptionsAllowAdminApprovedUsersOnly: true },
     ]);
     const r = await checkConnectedApps('dev', { flagPermissive: true });
-    expect(r.status).toBe('warn'); // banding unchanged
+    expect(r.status).toBe('warn');
     expect(r.summary).toMatch(/External Client Apps/);
     expect(r.findings[0].recommendation).toMatch(/External Client App/);
 
-    // Locked-only org: status stays ok, note still present.
     query.mockResolvedValueOnce([{ Name: 'Locked App', OptionsAllowAdminApprovedUsersOnly: true }]);
     const r2 = await checkConnectedApps('dev', { flagPermissive: true });
     expect(r2.status).toBe('ok');
@@ -983,7 +973,7 @@ describe('checkConnectedApps', () => {
     const ecaCall = query.mock.calls[1];
     expect(ecaCall[1]).toMatch(/FROM ExternalClientApplication/);
     expect(ecaCall[2]).toEqual({ tooling: true });
-    expect(r.status).toBe('ok'); // an inventory is not a finding
+    expect(r.status).toBe('ok');
     expect(r.inventory).toEqual({
       connectedApps: 1,
       externalClientApps: [
@@ -1029,8 +1019,8 @@ describe('checkFieldDescriptions', () => {
 describe('checkApexUnreferenced', () => {
   it('flags non-test classes absent from the dependency graph', async () => {
     query
-      .mockResolvedValueOnce([{ Id: '01p1', Name: 'UsedClass' }, { Id: '01p2', Name: 'OrphanClass' }, { Id: '01p3', Name: 'MyTest' }]) // ApexClass
-      .mockResolvedValueOnce([{ RefMetadataComponentId: '01p1' }]); // MetadataComponentDependency
+      .mockResolvedValueOnce([{ Id: '01p1', Name: 'UsedClass' }, { Id: '01p2', Name: 'OrphanClass' }, { Id: '01p3', Name: 'MyTest' }])
+      .mockResolvedValueOnce([{ RefMetadataComponentId: '01p1' }]);
     const r = await checkApexUnreferenced('dev');
     expect(r.status).toBe('warn');
     expect(r.findings.map((f) => f.name)).toEqual(['OrphanClass']);
@@ -1093,7 +1083,7 @@ describe('checkLintAccess', () => {
       { SobjectType: 'Visible__c', PermissionsRead: true },
       { SobjectType: 'Visible__c', PermissionsRead: false },
       { SobjectType: 'Hidden__c', PermissionsRead: false },
-      { SobjectType: 'Account', PermissionsRead: false }, // standard object ignored
+      { SobjectType: 'Account', PermissionsRead: false },
     ]);
     const r = await checkLintAccess('dev');
     expect(r.status).toBe('warn');
@@ -1166,7 +1156,7 @@ describe('checkLintAccessFields', () => {
       { Field: 'Account.Visible__c', PermissionsRead: true },
       { Field: 'Account.Visible__c', PermissionsRead: false },
       { Field: 'Account.Hidden__c', PermissionsRead: false },
-      { Field: 'Account.Industry', PermissionsRead: false }, // standard field ignored
+      { Field: 'Account.Industry', PermissionsRead: false },
     ]);
     const r = await checkLintAccessFields('dev');
     expect(r.status).toBe('warn');
@@ -1188,7 +1178,7 @@ describe('checkLintAccessFields', () => {
 
 describe('runAudit', () => {
   it('runs all checks and builds a summary', async () => {
-    query.mockResolvedValue([]); // every check sees no rows → ok
+    query.mockResolvedValue([]);
     const snapshot = await runAudit('dev');
     expect(snapshot.org).toBe('dev');
     expect(snapshot.checks).toHaveLength(CHECK_IDS.length);
@@ -1203,10 +1193,6 @@ describe('runAudit', () => {
     expect(snapshot.checks[0].id).toBe('licenses');
   });
 });
-
-// ---------------------------------------------------------------------------
-// Setup Audit Trail: classification, velocity, truncation honesty
-// ---------------------------------------------------------------------------
 
 describe('classifyAuditAction', () => {
   it('rates identity and access changes critical', () => {
@@ -1256,7 +1242,6 @@ describe('detectVelocityAnomalies', () => {
     const [a] = detectVelocityAnomalies(rows, opts);
     expect(a.user).toBe('Mallory');
     expect(a.observed).toBe(40);
-    // 40/day observed against ~1/day baseline.
     expect(a.baselinePerDay).toBeCloseTo(1, 1);
     expect(a.ratio).toBeGreaterThanOrEqual(3);
   });
@@ -1272,7 +1257,6 @@ describe('detectVelocityAnomalies', () => {
   });
 
   it('leaves a steady heavy user alone', () => {
-    // 20/day now, ~20/day for the previous 29 days.
     const rows = [...rowsAt('Busy', 20, 2), ...rowsAt('Busy', 580, 24 * 10)];
     expect(detectVelocityAnomalies(rows, opts)).toEqual([]);
   });

@@ -56,8 +56,6 @@ const SETEXT_UNDERLINE = /^(?:=+|-+)[ \t]*$/;
 const FENCE_OPEN = /^(?:(`{3,})(?!.*`)|(~{3,}))/s;
 const FENCE_CLOSE = /^(`{3,}|~{3,})[ \t]*$/;
 const LIST_MARKER = /^(?:[-+*]|(\d{1,9})[.)])/;
-// The start conditions of the seven kinds of HTML block, and the end
-// conditions of the first five (kinds 6 and 7 end at a blank line).
 const BLOCK_TAGS =
   'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|' +
   'fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|' +
@@ -447,7 +445,6 @@ function readMarkers(text, file) {
   if (!turns.length) return plain;
 
   const key = (r) => r.markers.map((m) => `${m.kind}@${m.start}-${m.end}`).join(',');
-  // Every combination of the turns, the single ones first.
   const subsets = Array.from({ length: (1 << turns.length) - 1 }, (_, n) => n + 1).sort(
     (a, b) => a.toString(2).replaceAll('0', '').length - b.toString(2).replaceAll('0', '').length,
   );
@@ -468,15 +465,11 @@ function readMarkers(text, file) {
       );
     }
     if (opts.loose) {
-      // The first line that is inside a fence one way and outside it the other.
       const mine = new Set(plain.fenced);
       const theirs = new Set(other.fenced);
       const line = [...plain.fenced, ...other.fenced].filter((n) => mine.has(n) !== theirs.has(n)).sort((a, b) => a - b)[0];
       if (line === undefined) {
-        // Both ways fence the same lines. They differ only in whether the last fence ever closes:
-        // Markdown ends it with its list item or block quote, the fence characters alone do not.
         const open = other.openFence ?? plain.openFence;
-        // No open fence either: no line to name (no input is known that gets here).
         const where = open === null ? `${file} has a code fence that may never be closed` : `${file}:${open} opens a code fence that is never closed`;
         throw new ManagedBlockError(
           `${where}. Whether it ends with the list item or block quote it is in, or ` +
