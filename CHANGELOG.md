@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2027-01-01
+
+Ships with `@sfdt/flow-core` 0.17.3, `@sfdt/plugin` 0.34.0 and the Chrome extension 0.21.1. The VS Code extension
+stays at 0.10.0.
+
 ### Added
 
 - **Agentforce release step for `sfdt deploy --smart`** (G15): a delta with `AiAgentDefinition`,
