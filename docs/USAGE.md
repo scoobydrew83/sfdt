@@ -432,7 +432,8 @@ completed, nothing is published or activated, and one line says so and that the 
   it publishes; sfdt warns when the `default_agent_user` in the file is not an active user of the org.
 - `--activate-agents` runs `sf agent activate` for each agent of the delta, with the highest version
   that was deployed, or the version a publish of this run created. sfdt reads that number from the
-  org; when the org shows no new version, it does not activate and the run fails.
+  org; when the org shows no new version, or more than one (another publish of the same agent in the
+  meantime), it does not activate and the run fails.
 - When a publish or an activation fails, the exit code is 1, the message says that the metadata was
   deployed, and the steps after it are not attempted. sfdt does not run a failed publish again. When
   `sf agent publish` ends with exit code 0 and an answer sfdt cannot read, the bundle may have been

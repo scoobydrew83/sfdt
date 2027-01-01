@@ -93,9 +93,13 @@ async function newVersionOf(org, agent, publishedAs, before) {
   if (!before.known) return { version: null, reason: `the versions of ${agent} could not be read before the publish (${before.reason})` };
   const after = await readAgentVersionNumbers(org, agent);
   if (!after.known) return { version: null, reason: `the versions of ${agent} could not be read after the publish (${after.reason})` };
-  const newest = Math.max(0, ...after.numbers);
-  if (newest <= Math.max(0, ...before.numbers)) return { version: null, reason: `the org shows no new version of ${agent}` };
-  return { version: newest, reason: null };
+  const added = [...new Set(after.numbers)].filter((number) => !before.numbers.includes(number)).sort((a, b) => a - b);
+  if (!added.length) return { version: null, reason: `the org shows no new version of ${agent}` };
+  if (added.length > 1) {
+    const listed = `${added.slice(0, -1).join(', ')} and ${added.at(-1)}`;
+    return { version: null, reason: `the org shows the new versions ${listed} of ${agent}, and sfdt cannot tell which one this run published` };
+  }
+  return { version: added[0], reason: null };
 }
 
 export async function runAgentRelease(plan, { org, cwd, print }) {
@@ -128,7 +132,7 @@ export async function runAgentRelease(plan, { org, cwd, print }) {
     entry.status = 'published';
     if (learned.reason) entry.reason = learned.reason;
     if (learned.version !== null) print.success(`Published ${entry.bundle}: version ${learned.version} of ${publishedAs}.`);
-    else if (!wantsActivation(entry.bundle)) print.warning(`Published ${entry.bundle}, but its new version number could not be read from ${org}: ${learned.reason}.`);
+    else if (!wantsActivation(entry.bundle)) print.warning(`Published ${entry.bundle}, but its new version number is not known: ${learned.reason}.`);
   }
 
   for (const entry of activated) {
@@ -143,8 +147,8 @@ export async function runAgentRelease(plan, { org, cwd, print }) {
       entry.version = source.version;
       if (entry.version === null) {
         entry.status = 'skipped';
-        entry.reason = 'the new version number could not be read from the org';
-        failure = `The metadata was deployed and ${source.bundle} was published, but its new version number could not be read from ${org} (${source.reason}), so it was not activated.`;
+        entry.reason = 'the new version number is not known';
+        failure = `The metadata was deployed and ${source.bundle} was published, but its new version number is not known (${source.reason}), so it was not activated.`;
         continue;
       }
     }

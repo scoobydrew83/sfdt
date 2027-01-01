@@ -145,12 +145,35 @@ describe('publishing and activating agents after a smart deploy (G15)', () => {
       { bundle: 'Third_Agent', agent: 'Third_Agent', version: null, status: 'published', reason: 'the org shows no new version of Third_Agent' },
     ]);
     expect(done.activated).toEqual([
-      { agent: 'Third_Agent', version: null, bundle: 'Third_Agent', status: 'skipped', reason: 'the new version number could not be read from the org' },
+      { agent: 'Third_Agent', version: null, bundle: 'Third_Agent', status: 'skipped', reason: 'the new version number is not known' },
     ]);
     expect(sfCalls().map(kind)).not.toContain('agent activate');
     expect(done.failure).toBe(
-      'The metadata was deployed and Third_Agent was published, but its new version number could not be read from uat (the org shows no new version of Third_Agent), so it was not activated.',
+      'The metadata was deployed and Third_Agent was published, but its new version number is not known (the org shows no new version of Third_Agent), so it was not activated.',
     );
+  });
+
+  it('G15: when the org shows more than one new version after a publish, none is activated, because another publish may have added one', async () => {
+    orgWithVersions([1, 2, 3]);
+    const reason = 'the org shows the new versions 2 and 3 of Third_Agent, and sfdt cannot tell which one this run published';
+    const plan = planAgentRelease(model({ bundles: [draft('Third_Agent')] }), { publishAgents: true, activateAgents: true });
+    const done = await runAgentRelease(plan, { org: 'uat', cwd: '/project', print: quiet() });
+    expect(done.published).toEqual([{ bundle: 'Third_Agent', agent: 'Third_Agent', version: null, status: 'published', reason }]);
+    expect(done.activated).toEqual([
+      { agent: 'Third_Agent', version: null, bundle: 'Third_Agent', status: 'skipped', reason: 'the new version number is not known' },
+    ]);
+    expect(sfCalls().map(kind)).toEqual(['data query', 'agent publish', 'data query']);
+    expect(done.failure).toBe(`The metadata was deployed and Third_Agent was published, but its new version number is not known (${reason}), so it was not activated.`);
+
+    vi.resetAllMocks();
+    orgWithVersions([3, 1, 2, 4]);
+    const print = quiet();
+    const publishOnly = await runAgentRelease(planAgentRelease(model({ bundles: [draft('Third_Agent')] }), { publishAgents: true }), { org: 'uat', cwd: '/project', print });
+    expect(publishOnly.failure).toBe(null);
+    expect(publishOnly.published[0]).toMatchObject({ version: null, status: 'published' });
+    expect(print.warning.mock.calls).toEqual([
+      ['Published Third_Agent, but its new version number is not known: the org shows the new versions 2, 3 and 4 of Third_Agent, and sfdt cannot tell which one this run published.'],
+    ]);
   });
 
   it('G15: without --activate-agents a version number that cannot be read is a warning, not a failure', async () => {
