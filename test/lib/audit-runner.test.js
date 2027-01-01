@@ -454,7 +454,6 @@ describe('checkOauthFlows', () => {
   });
 
   it('U111: keeps the matched LoginSubType values in one named constant, by flow', () => {
-    // The values a query returns, as the org's LoginSubType picklist spells them.
     expect(OAUTH_FLOW_LOGIN_SUBTYPES['username-password']).toEqual(['OAuth Username-Password']);
     expect(OAUTH_FLOW_LOGIN_SUBTYPES['user-agent']).toEqual(
       expect.arrayContaining(['OAuth User-Agent', 'OAuth User-Agent with ID Token', 'OAuth User-Agent for Hybrid Apps']),
@@ -463,7 +462,6 @@ describe('checkOauthFlows', () => {
 
   it('U111: every OAuth login subtype the org lists is in exactly one table, spelled as the org spells it', () => {
     const subTypes = loginHistoryFixture('picklists').find((f) => f.name === 'LoginSubType').picklist;
-    // The org returns the label, and value equals label for every entry.
     for (const p of subTypes) expect(p.value).toBe(p.label);
     // Everything but the browser and SOAP subtypes can appear on an OAuth login.
     const oauthRelated = subTypes.map((p) => p.value).filter((v) => !/^(UI |SOAP API)/.test(v));
@@ -501,7 +499,6 @@ describe('checkOauthFlows', () => {
   });
 
   it('U111: counts logins with grouped queries the org accepts instead of capping rows', async () => {
-    // The overview and detail answers a Developer Edition org at API 68.0 gave.
     query
       .mockResolvedValueOnce(loginHistoryFixture('oauth-flows-overview').records)
       .mockResolvedValueOnce(loginHistoryFixture('oauth-flows-detail').records)
@@ -562,7 +559,6 @@ describe('checkOauthFlows', () => {
   });
 
   it('U111: a refused attempt is a failed attempt, not a sign-in, and still counts as exposure', async () => {
-    // The only username-password row a live org wrote was refused ("Username-Password Flow Disabled").
     orgWith(loginHistoryFixture('rows').records, SEES_ALL_LOGINS);
     const r = await checkOauthFlows('dev');
     expect(r.status).toBe('warn');
@@ -652,7 +648,6 @@ describe('checkOauthFlows', () => {
   });
 
   it('U111: a caller who sees only their own logins never gets ok or complete', async () => {
-    // A live org answers such a caller with HTTP 200 and only their own rows.
     orgWith([
       row({ LoginSubType: 'OAuth Web Server' }),
       row({ LoginSubType: 'OAuth Refresh Token' }),
@@ -972,9 +967,7 @@ describe('checkConnectedApps', () => {
       .mockResolvedValueOnce([]);
     const r = await checkConnectedApps('dev');
     expect(r.summary).not.toMatch(/is moving|default-off/i);
-    // Creation of new connected apps is already disabled by default in every org.
     expect(r.summary).toMatch(/creating new connected apps is disabled by default/i);
-    // Uninstalled connected apps are already blocked for most users.
     expect(r.summary).toMatch(/uninstalled connected apps are blocked/i);
     expect(r.summary).toMatch(/External Client Apps/);
   });
@@ -1355,8 +1348,6 @@ describe('checkAuditTrail severity and truncation', () => {
     query.mockResolvedValueOnce(Array.from({ length: 5 }, () => row()));
     const r = await checkAuditTrail('dev', { maxRows: 5 });
     expect(r.summary).toMatch(/TRUNCATED at 5 rows/);
-    // The baseline half is exactly what a truncated window loses, so velocity
-    // must not be claimed off it.
     expect(r.summary).toMatch(/velocity was skipped/);
     expect(r.findings.some((f) => f.anomaly === 'velocity')).toBe(false);
   });

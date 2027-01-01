@@ -417,13 +417,6 @@ describe('SfdtMcpServer', () => {
     });
 
     describe('sfdt_permissions_grant cannot smuggle flags through its variadic', () => {
-      // `fields` is the ONLY caller-supplied array spread into child argv, and
-      // its CLI target is a Commander variadic that also declares --production.
-      // Commander consumes options anywhere in argv, including mid-variadic, so
-      // an element beginning with `-` became a FLAG and vanished from the field
-      // list. --production is the sole gate on guardProduction(), so a single
-      // injected element disabled the production brake — reachable from org
-      // text an LLM is holding in context.
       it('rejects a field element that is really a flag', async () => {
         const result = await callTool('sfdt_permissions_grant', {
           parent: 'Sales Ops',
@@ -465,8 +458,6 @@ describe('SfdtMcpServer', () => {
         const argv = execa.mock.calls[0][1];
         const dashDash = argv.indexOf('--');
         expect(dashDash, 'a `--` terminator must precede the variadic').toBeGreaterThan(-1);
-        // Structural defence: everything after `--` is positional by definition,
-        // so even a future validator gap cannot reopen the injection.
         expect(argv.slice(dashDash + 1)).toEqual(['Account.Region__c', 'Account.Tier__c']);
         expect(argv.indexOf('--parent')).toBeLessThan(dashDash);
       });
@@ -981,14 +972,8 @@ describe('SfdtMcpServer', () => {
     });
 
     describe('path containment (sfdt-private#5, #6)', () => {
-      // MCP arguments are chosen by a model, and this CLI's AI surfaces feed
-      // that model untrusted org content. A path argument is an untrusted
-      // input, so each case below is an exploit path in the issues, not a
-      // hypothetical.
 
       it('rejects an absolute file for sfdt_apex_run despite confirmExecution', async () => {
-        // confirmExecution authorises running Apex; the model still supplies
-        // the file, so it is not a mitigation for arbitrary file read.
         const result = await callTool('sfdt_apex_run', {
           file: '/Users/victim/.sf/alias.json',
           confirmExecution: true,
@@ -1034,8 +1019,6 @@ describe('SfdtMcpServer', () => {
       it.each(['sfdt_data_export', 'sfdt_data_import', 'sfdt_data_load', 'sfdt_data_delete'])(
         'rejects a traversing data-set name for %s',
         async (name) => {
-          // sfdt_data_load is the fourth caller the original report missed —
-          // guarding dataSetDir() rather than each handler is what covers it.
           const result = await callTool(name, { set: '../../../../tmp/stage' });
           expect(result.isError, name).toBe(true);
           expect(execa).not.toHaveBeenCalled();
@@ -1045,8 +1028,6 @@ describe('SfdtMcpServer', () => {
       it.each(['--production', '-f', '--org'])(
         'rejects a flag-shaped data-set name (%s)',
         async (flag) => {
-          // Not path traversal: the name is a positional argv element, so a
-          // flag-shaped value would reach Commander before dataSetDir() runs.
           const result = await callTool('sfdt_data_export', { set: flag });
           expect(result.isError, flag).toBe(true);
           expect(execa).not.toHaveBeenCalled();
@@ -1158,13 +1139,8 @@ describe('SfdtMcpServer', () => {
 });
 
 describe('MCP tool examples (advanced tool use)', () => {
-  // A tool is "multi-parameter" (in scope for examples) when its inputSchema has
-  // 2+ properties, or any property is an enum or an array — exactly the surfaces
-  // where JSON schema alone under-specifies parameter conventions.
   const isInScope = (tool) => {
     const props = tool.inputSchema?.properties ?? {};
-    // projectRoot is common request-routing metadata, not an operation-specific
-    // parameter that makes an otherwise simple tool require examples.
     const names = Object.keys(props).filter((name) => name !== 'projectRoot');
     if (names.length >= 2) return true;
     return names.some((n) => Array.isArray(props[n].enum) || props[n].type === 'array');
