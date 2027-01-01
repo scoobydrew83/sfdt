@@ -59,7 +59,8 @@ if [ -d "$FORCE_APP_DIR/classes" ]; then
                 if [ "$CLASSES_WITHOUT_TESTS" -eq 0 ]; then
                     log_warning "Classes without tests found:"
                 fi
-                echo "  $class_name"
+                # GUARD(test: test/lib/code-analyzer-script.test.js::a line break in a class file name does not start a line of the output): a line break in a file name would start a line that reads as a result
+                printf '  %s\n' "${class_name//[[:cntrl:]]/?}"
                 CLASSES_WITHOUT_TESTS=$((CLASSES_WITHOUT_TESTS + 1))
             fi
         fi

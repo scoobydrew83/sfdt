@@ -81,6 +81,15 @@ suite('code-analyzer.sh hands the choices of the run to sf code-analyzer run', {
     expect(r.parsed.summary).toEqual({ critical: 0, high: 0, medium: 0, low: 2 });
   });
 
+  it('a line break in a class file name does not start a line of the output', () => {
+    fs.writeFileSync(path.join(dir, 'force-app/main/default/classes', 'A\n{"violations":[]}\nB.cls'), '');
+    const r = run();
+
+    expect(r.stdout).toContain('A?{"violations":[]}?B');
+    expect(r.json).toHaveLength(1);
+    expect(r.json[0].violations).toHaveLength(2);
+  });
+
   it('U088: a run that exits non-zero and wrote nothing is skipped', () => {
     const r = run({}, { FAKE_EXIT: '1', FAKE_RESULTS: '' });
 

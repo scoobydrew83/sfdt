@@ -140,6 +140,8 @@ stays at 0.10.0.
   free orgs.** The links left out the partition of the address, so a sandbox led to
   `acme--uat.my.salesforce-setup.com` and not to `acme--uat.sandbox.my.salesforce-setup.com`, the address Salesforce
   gives it. This covers the Flows and Process Automation Settings tabs, the command palette and the quality results.
+- **A class file name cannot replace the result of `sfdt quality`.** A name with a line break and a made-up result in
+  it was read as the scan, here and in the dashboard, so the severity threshold passed.
 
 ## [0.33.0] - 2026-12-31
 

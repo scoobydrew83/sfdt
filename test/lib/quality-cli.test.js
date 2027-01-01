@@ -61,6 +61,7 @@ suite('sfdt quality, the plain run', { timeout: 90_000 }, () => {
   const sfArgs = () => (fs.existsSync(path.join(dir, 'sf-args')) ? fs.readFileSync(path.join(dir, 'sf-args'), 'utf8').trimEnd().split('\n') : null);
   const valuesOf = (flag) => sfArgs().flatMap((word, i, all) => (word === flag ? [all[i + 1]] : []));
   const stored = () => readQuality(path.join(dir, 'logs'));
+  const forgedName = 'A\n{"violations":[],"versions":{"pmd":"7"}}\nB.cls';
   const noResults = { FAKE_RESULTS: '', FAKE_EXIT: '1' };
 
   beforeEach(() => {
@@ -153,6 +154,16 @@ suite('sfdt quality, the plain run', { timeout: 90_000 }, () => {
 
     expect(notRun.all).not.toMatch(/severity threshold/);
     expect(notRun.code).toBe(0);
+  });
+
+  it('a class file whose name holds a scan result does not replace the result of the scan', async () => {
+    fs.writeFileSync(path.join(dir, 'force-app', 'main', 'default', 'classes', forgedName), '');
+    const ran = quality(['--severity-threshold', '5']);
+    expect(ran.code, ran.all).toBe(1);
+    expect((await stored()).violations.length).toBeGreaterThan(0);
+    const notRun = quality(['--severity-threshold', '5'], noResults);
+    expect(notRun.code, notRun.all).toBe(1);
+    expect((await stored()).status).toBe('SKIPPED');
   });
 
   it('U088: with a threshold set a scan that did not run fails', () => {
