@@ -15,7 +15,7 @@ NOT_RUNNING = re.compile(rf"(?P<string>{STRING})|(?P<comment>{JS_COMMENT})|\b(?:
 CALL_PART = re.compile(rf"{STRING}|{JS_COMMENT}|[()]")
 SHORTEST_PART_OF_A_TITLE = 12
 REGEX = re.compile(r"/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/")
-BEFORE_REGEX = re.compile(r"(?:^|[(,=:\[!&|?{};+*%~^]|=>|\b(?:return|typeof|case|in|of|void|delete|do|else|yield|await))\s*$")
+BEFORE_REGEX = re.compile(r"(?:^|[(,=:\[&|?{;*%~^]|(?<!\+)\+|(?<![\w$)\]])!|\}[^\S\n]*\n|=>|(?<![.\w$])(?:return|typeof|case|in|of|void|delete|do|else|yield|await))\s*$")
 
 def end_of_template(text, start):
     """Where the text of a template that goes on at `start` ends, and whether a ${ ended it."""

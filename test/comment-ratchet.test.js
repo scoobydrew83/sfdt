@@ -87,11 +87,23 @@ describe('comment ratchet: every GUARD leads to a test or an ADR', () => {
     ['a template inside a template', "const a = `x ${b ? `it's ${c}` : ''} y`;"],
     ['an object inside a template', "const a = `x ${f({ g: '}' })} it's`;"],
     ['a division', 'const a = b / c; const d = e / f;'],
+    ['a regular expression after a block', "if (b) {\n}\n/'/.test(b);"],
     ['a closing tag with an apostrophe in the text', "const a = <p>It's a test</p>;"],
   ])('counts a comment after %s, at its own line', (_label, code) => {
     write('src/a.jsx', `${code}\n\n// a note\nexport {};\n`);
     const { comments } = JSON.parse(run('inventory').stdout);
-    expect(comments).toEqual([expect.objectContaining({ file: 'src/a.jsx', line: 3, class: 'comment', text: 'a note' })]);
+    expect(comments).toEqual([expect.objectContaining({ file: 'src/a.jsx', line: code.split('\n').length + 2, class: 'comment', text: 'a note' })]);
+  });
+
+  it.each([
+    ['a postfix increment', 'index++ / total;'],
+    ['a non-null assertion', 'size! / total;'],
+    ['an object', 'const a = {} / total;'],
+    ['a property named like a keyword', 'box.in / total;'],
+  ])('counts a comment behind a division after %s', (_label, code) => {
+    write('src/a.ts', `${code} // a note\n`);
+    const { comments } = JSON.parse(run('inventory').stdout);
+    expect(comments).toEqual([expect.objectContaining({ line: 1, class: 'comment', text: 'a note' })]);
   });
 
   it.each([
